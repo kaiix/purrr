@@ -76,7 +76,9 @@ enum VocabularyCandidateExtractor {
             .lowerBound..<after[newRange.upperBound - 1].range.upperBound
           let source = String(original[oldSpan])
           let destination = String(corrected[newSpan])
-          if isPossibleTerm(source), isPossibleTerm(destination),
+          // Recognition errors can contain punctuation that does not belong in a term.
+          // Keep that evidence for semantic review, but validate the corrected spelling.
+          if isBoundedFragment(source), isPossibleTerm(destination),
             !isIdentifierFragment(oldSpan, in: original),
             !isIdentifierFragment(newSpan, in: corrected)
           {
@@ -124,12 +126,13 @@ enum VocabularyCandidateExtractor {
     return "\(historyID.uuidString):\(oldStart):\(newStart):\(fingerprint)"
   }
 
+  private static func isBoundedFragment(_ text: String) -> Bool {
+    (2...60).contains(text.count) && text.contains(where: { $0.isLetter })
+      && !text.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+  }
+
   private static func isPossibleTerm(_ text: String) -> Bool {
-    guard (2...60).contains(text.count), text.contains(where: { $0.isLetter }),
-      !text.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
-    else {
-      return false
-    }
+    guard isBoundedFragment(text) else { return false }
     return text.allSatisfy {
       $0.isLetter || $0.isWhitespace || $0 == "-" || $0 == "'" || $0 == "’"
     }
@@ -137,6 +140,8 @@ enum VocabularyCandidateExtractor {
 
   private static func isIdentifierFragment(_ range: Range<String.Index>, in text: String) -> Bool {
     let delimiters: Set<Character> = ["/", "\\", "@", "_", "#", "=", ":"]
+    // A merged source hunk can include a delimiter rather than merely border one.
+    if text[range].contains(where: { delimiters.contains($0) }) { return true }
     if range.lowerBound > text.startIndex,
       delimiters.contains(text[text.index(before: range.lowerBound)])
     {

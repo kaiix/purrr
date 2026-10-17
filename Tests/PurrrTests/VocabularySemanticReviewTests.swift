@@ -4,6 +4,38 @@ import XCTest
 @testable import Purrr
 
 final class VocabularySemanticReviewTests: XCTestCase {
+  @MainActor
+  func testPunctuatedRecognitionNeedsSemanticApprovalBeforeCollection() throws {
+    let root = temporaryStorage()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = VocabularyStore(storageURL: root)
+    let revision = entry(
+      before: "IPM、iOS Device 和 iDevice 的对比。",
+      after: "appium-ios-device 和 IDevice 的对比。")
+    let now = revision.completedAt.addingTimeInterval(1)
+
+    store.refresh(from: [revision], now: now)
+    let proposals = store.unreviewedCandidates
+    XCTAssertEqual(proposals.count, 1)
+    XCTAssertEqual(proposals.first?.originalTerm, "IPM、iOS Device")
+    XCTAssertTrue(store.words.isEmpty)
+    XCTAssertTrue(store.processingTerms.isEmpty)
+
+    let decisions = try VocabularySemanticReview.decode(
+      """
+      {"decisions":[{"id":0,"action":"term_correction","term":"appium-ios-device"}]}
+      """, candidates: proposals)
+    let added = try store.applyReview(
+      decisions, proposals: proposals, automaticallyAdd: true, now: now)
+    XCTAssertEqual(added.map(\.term), ["appium-ios-device"])
+    XCTAssertEqual(store.processingTerms, ["appium-ios-device"])
+
+    let reloaded = VocabularyStore(storageURL: root)
+    reloaded.refresh(from: [revision], now: now)
+    XCTAssertEqual(reloaded.processingTerms, ["appium-ios-device"])
+    XCTAssertTrue(reloaded.unreviewedCandidates.isEmpty)
+  }
+
   func testOnlyApprovedCorrectionsReturnTermsAndFullNamesCanBeExtracted() throws {
     let proposals = [
       candidate(

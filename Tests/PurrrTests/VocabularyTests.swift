@@ -28,6 +28,26 @@ final class VocabularyTests: XCTestCase {
     XCTAssertEqual(candidates.map(\.correctedTerm), ["typeless", "auday"])
   }
 
+  func testPunctuatedRecognitionFragmentsReachSemanticReview() throws {
+    for mode in SessionMode.allCases {
+      for original in ["IPM、iOS Device", "IPM, iOS Device", "IPM. iOS Device"] {
+        var revision = entry(
+          before: "\(original) 和 iDevice 的对比。",
+          after: "appium-ios-device 和 IDevice 的对比。")
+        revision.mode = mode
+
+        let proposals = VocabularyCandidateExtractor.candidates(from: revision)
+        XCTAssertEqual(proposals.count, 1, "Missing candidate for \(original)")
+        let proposal = try XCTUnwrap(proposals.first)
+        XCTAssertEqual(proposal.originalTerm, original)
+        XCTAssertEqual(proposal.correctedTerm, "appium-ios-device")
+        XCTAssertTrue(proposal.originalContext.contains(original))
+        XCTAssertTrue(proposal.correctedContext.contains("appium-ios-device"))
+        XCTAssertFalse(proposal.isSemanticallyReviewed)
+      }
+    }
+  }
+
   func testFormattingAdditionsDeletionsAndNumbersAreNotVocabulary() {
     let changes = [
       ("Pronoun Gender is useful.", "pronoun gender is useful!"),
@@ -36,6 +56,12 @@ final class VocabularyTests: XCTestCase {
       ("Please open the app.", "Open the app."),
       ("Set it to 123 today.", "Set it to 456 today."),
       ("Open /tmp/TypeList now.", "Open /tmp/typeless now."),
+      ("Open /tmp/Type List now.", "Open typeless now."),
+      ("Open https://TypeList.example now.", "Open typeless now."),
+      ("Open TypeList/example now.", "Open typeless now."),
+      ("Open Type_List now.", "Open typeless now."),
+      ("Open TypeList now.", "Open type,list now."),
+      ("Open Type\nList now.", "Open typeless now."),
       ("Open TypeList now.", "Open very\nnice now."),
     ]
     for (before, after) in changes {

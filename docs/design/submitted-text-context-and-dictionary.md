@@ -308,6 +308,18 @@ Uncertain suggestions recover from existing persisted decisions without another 
 
 Verification on 2026-10-13: 45 automated tests passed. Coverage includes uncertain suggestions surviving reload without another check, exclusion from processing until explicit acceptance, ordinary edits remaining hidden, deletion/dismissal allowing new evidence, and suggestion expiry. An isolated native preview using synthetic `PSTalk` → `pastok` evidence verified possible-word notice rendering, Review opening and selecting the suggestion field, and Add moving the spelling into Words. No live model requests or production vocabulary changes were needed for this verification.
 
+### Punctuated recognition evidence (2026-10-17)
+
+The history entry with processed text `IPM、iOS Device 和 iDevice 的对比。` and Final `appium-ios-device 和 IDevice 的对比。` exposed a candidate-generation bug. Word alignment correctly grouped `IPM、iOS Device` into a replacement for `appium-ios-device`, but the source fragment was required to pass the same character whitelist as a corrected term. Its ideographic comma caused the entire candidate to be dropped before semantic review. Final-edit capture was successful, and this entry had neither a persisted review decision nor a matching saved vocabulary word.
+
+Candidate generation now distinguishes bounded source evidence from a possible corrected term. The source still requires letters, a two-to-sixty-character bound, and no control characters, but conversational punctuation no longer disqualifies it. The corrected spelling retains the existing stricter character validation. Identifier delimiters are checked inside a changed span as well as next to its boundaries, preserving path, URL, and identifier exclusions when source punctuation is allowed. Existing token-count, rewrite-size, context, submission-confidence, and history-expiry limits remain unchanged. Case-only edits remain ignored.
+
+This does not automatically approve a correction or change the LLM instructions. Newly captured evidence still needs same-entity semantic approval before automatic collection. Previously missed edits in retained history become available through the existing Vocabulary Suggestions `Check` action, with explicit acceptance after historical review. Completed decisions and candidate IDs are unchanged, and neither production vocabulary nor historical text was manually rewritten.
+
+Regression coverage includes the reported compound name in both Dictate and Translate, alternate conversational punctuation, strict corrected-term validation, control-character and identifier exclusions, and collection/persistence only after a valid semantic decision. The approval test uses a supplied structured response to test validation and storage, not a live LLM classification or a guarantee of model accuracy.
+
+Validation: the reported extraction case failed before the fix and passed afterward. All 62 tests and strict formatting checks passed. `Scripts/compile_and_run.sh` packaged and restarted the app, and strict bundle signature verification and the running bundle path were checked. No production LLM request was made during validation.
+
 ### Mode-specific learning
 
 - Both modes may contribute local preferred spellings, but only after a localized user edit receives the existing same-entity semantic approval. Ordinary rephrasing and translation choices are not vocabulary corrections.
