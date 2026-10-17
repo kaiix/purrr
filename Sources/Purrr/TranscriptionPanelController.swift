@@ -6,6 +6,7 @@ import SwiftUI
 final class TranscriptionPanelController {
   private let panel: NSPanel
   private let shadow = CapsuleShadowPanel(capsuleSize: TranscriptionBarLayout.stripSize)
+  private let readWindowServerVisibility: (NSWindow) -> Bool?
   private var lastVisibilityCheckAt: TimeInterval?
   private static let logger = Logger(
     subsystem: "io.github.kaiix.purrr", category: "TranscriptionPanel")
@@ -17,7 +18,11 @@ final class TranscriptionPanelController {
     self.init(contentView: hostingView)
   }
 
-  init(contentView: NSView, panel: NSPanel? = nil) {
+  init(
+    contentView: NSView, panel: NSPanel? = nil,
+    windowServerVisibility: ((NSWindow) -> Bool?)? = nil
+  ) {
+    readWindowServerVisibility = windowServerVisibility ?? Self.windowServerVisibility
     let panelSize = TranscriptionBarLayout.panelSize
     self.panel =
       panel
@@ -80,21 +85,21 @@ final class TranscriptionPanelController {
     let onScreen = NSScreen.screens.contains { $0.visibleFrame.contains(panel.frame) }
     let onActiveSpace = panel.isOnActiveSpace
     let occluded = !panel.occlusionState.contains(.visible)
-    let serverVisible = windowServerVisibility()
-    guard !onScreen || !onActiveSpace || occluded || serverVisible == false else {
+    let serverVisible = readWindowServerVisibility(panel)
+    // Occlusion is not a missing window: it may be covered or its native flags may
+    // still be settling after presentation. Prefer the Window Server's onscreen state.
+    let inactiveSpaceWithoutServerEvidence = serverVisible == nil && !onActiveSpace
+    guard !onScreen || serverVisible == false || inactiveSpaceWithoutServerEvidence else {
       return
     }
     Self.logger.notice(
       "Restoring transcription panel: ordered=\(self.panel.isVisible) activeSpace=\(onActiveSpace) occluded=\(occluded) onScreen=\(onScreen) serverVisible=\(String(describing: serverVisible), privacy: .public)"
     )
-    if !onActiveSpace || occluded || serverVisible == false {
-      panel.orderOut(nil)
-      shadow.orderOut(nil)
-    }
+    // Reorder in place. Hiding first can turn a harmless flag discrepancy into a flash.
     show()
   }
 
-  private func windowServerVisibility() -> Bool? {
+  private static func windowServerVisibility(_ panel: NSWindow) -> Bool? {
     // Query exactly this window. Metadata remains available without screen capture.
     guard let windowID = CGWindowID(exactly: panel.windowNumber), windowID != kCGNullWindowID else {
       return false

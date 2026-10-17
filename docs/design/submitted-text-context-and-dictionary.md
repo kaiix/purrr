@@ -348,6 +348,18 @@ Validation: all 58 tests and source formatting passed. The six window tests also
 
 After restarting, the user repeated recording in the previously failing context and confirmed that the strip was visible. The new process logged presentation followed by normal dismissal. The subsequent metadata read occurred after dismissal and therefore does not independently prove onscreen visibility during that recording. Long-running use and every desktop-management transition have not been exhaustively verified.
 
+### Recording strip false recovery and flashing (2026-10-17)
+
+The next live report exposed an overcorrection in the visibility recovery. Logs showed the strip being presented, followed roughly 0.2 seconds later by recovery with `ordered=true`, `activeSpace=true`, `occluded=true`, `onScreen=true`, and `serverVisible=true`, then another presentation. The recovery branch ordered the strip and shadow out before showing them again. That hide/show sequence explains the reported brief disappearance even though the Window Server already considered the window onscreen.
+
+The Window Server's positive onscreen result now takes priority over native Space and occlusion flags, provided the frame fits a visible display. Occlusion alone never triggers recovery, including when server metadata is unavailable. Native inactive-Space state remains a fallback when server evidence is unknown; missing Window Server records and offscreen frames still trigger recovery. Recovery reorders in place without calling `orderOut`; explicit dismissal still hides both windows. The existing once-per-second checking limit is unchanged.
+
+The controller accepts a narrow Window Server reader dependency so tests can supply known onscreen, missing, and unavailable states independently of the test runner's live desktop. Regression tests verify that onscreen windows are neither hidden nor re-presented when native flags disagree, genuinely missing windows recover without an intermediate hide, recovery remains throttled, and unavailable metadata does not turn ordinary occlusion into a failure. The real Window Server disagreement test and the existing visibility/focus tests remain.
+
+Validation: the new expectations failed with the previous recovery logic and passed after the change. All 60 tests, including eight window tests, and source formatting passed. The app was packaged and restarted through `Scripts/compile_and_run.sh`, and strict bundle signature verification and the running bundle path were checked. These automated checks verify the recovery decision and absence of explicit hide calls, not the absence of every possible visual artifact.
+
+After restarting, the user tried multiple recording starts and stops and confirmed that the strip no longer flashed. The new process's observed logs showed normal presentation and dismissal without the earlier recovery-driven repeat presentation. This validates the reported scenario; other long-running or desktop-management transitions have not been exhaustively verified.
+
 ### Local source of truth
 
 The local model should support at least:

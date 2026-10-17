@@ -50,12 +50,13 @@ final class TranscriptionPanelTests: XCTestCase {
   }
 
   @MainActor
-  func testRecordingRecoversAWindowThatIsOrderedButNotActuallyVisible() {
+  func testRecordingRecoversMissingWindowWithoutHidingItFirst() {
     _ = NSApplication.shared
     let panel = VisibilityPanel(
       contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
       backing: .buffered, defer: false)
-    let controller = TranscriptionPanelController(contentView: NSView(), panel: panel)
+    let controller = TranscriptionPanelController(
+      contentView: NSView(), panel: panel, windowServerVisibility: { _ in false })
     defer { controller.hide() }
     controller.show()
 
@@ -68,15 +69,17 @@ final class TranscriptionPanelTests: XCTestCase {
     panel.simulatesOcclusion = true
     controller.ensureVisibleWhileRecording(now: 102)
     XCTAssertTrue(panel.occlusionState.contains(.visible))
+    XCTAssertEqual(panel.orderOutCount, 0)
   }
 
   @MainActor
-  func testPersistentOcclusionDoesNotReorderTheWindowOnEveryRecordingTick() {
+  func testOnscreenWindowDoesNotFlashWhenOcclusionFlagsDisagree() {
     _ = NSApplication.shared
     let panel = VisibilityPanel(
       contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
       backing: .buffered, defer: false)
-    let controller = TranscriptionPanelController(contentView: NSView(), panel: panel)
+    let controller = TranscriptionPanelController(
+      contentView: NSView(), panel: panel, windowServerVisibility: { _ in true })
     defer { controller.hide() }
     controller.show()
     panel.keepsOccluded = true
@@ -86,10 +89,55 @@ final class TranscriptionPanelTests: XCTestCase {
     controller.ensureVisibleWhileRecording(now: 100)
     controller.ensureVisibleWhileRecording(now: 100.1)
     controller.ensureVisibleWhileRecording(now: 100.9)
-    XCTAssertEqual(panel.presentationCount, initialCount + 1)
+    XCTAssertEqual(panel.presentationCount, initialCount)
 
+    panel.simulatesInactiveSpace = true
+    controller.ensureVisibleWhileRecording(now: 101)
+    XCTAssertEqual(panel.presentationCount, initialCount)
+    XCTAssertEqual(panel.orderOutCount, 0)
+  }
+
+  @MainActor
+  func testPersistentMissingWindowRecoveryIsStillThrottled() {
+    _ = NSApplication.shared
+    let panel = VisibilityPanel(
+      contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+      backing: .buffered, defer: false)
+    let controller = TranscriptionPanelController(
+      contentView: NSView(), panel: panel, windowServerVisibility: { _ in false })
+    defer { controller.hide() }
+    controller.show()
+    let initialCount = panel.presentationCount
+
+    controller.ensureVisibleWhileRecording(now: 100)
+    controller.ensureVisibleWhileRecording(now: 100.1)
+    controller.ensureVisibleWhileRecording(now: 100.9)
+    XCTAssertEqual(panel.presentationCount, initialCount + 1)
     controller.ensureVisibleWhileRecording(now: 101)
     XCTAssertEqual(panel.presentationCount, initialCount + 2)
+    XCTAssertEqual(panel.orderOutCount, 0)
+  }
+
+  @MainActor
+  func testUnavailableServerMetadataDoesNotTurnOrdinaryOcclusionIntoRecovery() {
+    _ = NSApplication.shared
+    let panel = VisibilityPanel(
+      contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+      backing: .buffered, defer: false)
+    let controller = TranscriptionPanelController(
+      contentView: NSView(), panel: panel, windowServerVisibility: { _ in nil })
+    defer { controller.hide() }
+    controller.show()
+    panel.simulatesOcclusion = true
+    let initialCount = panel.presentationCount
+
+    controller.ensureVisibleWhileRecording(now: 100)
+    XCTAssertEqual(panel.presentationCount, initialCount)
+
+    panel.simulatesInactiveSpace = true
+    controller.ensureVisibleWhileRecording(now: 101)
+    XCTAssertEqual(panel.presentationCount, initialCount + 1)
+    XCTAssertEqual(panel.orderOutCount, 0)
   }
 
   @MainActor
@@ -136,6 +184,7 @@ private final class VisibilityPanel: NSPanel {
   var keepsOccluded = false
   var presentationCount = 0
   var simulatesOrderedIn = false
+  var orderOutCount = 0
 
   var actuallyOrderedIn: Bool { super.isVisible }
   override var isVisible: Bool { simulatesOrderedIn || super.isVisible }
@@ -150,5 +199,10 @@ private final class VisibilityPanel: NSPanel {
     presentationCount += 1
     simulatesInactiveSpace = false
     if !keepsOccluded { simulatesOcclusion = false }
+  }
+
+  override func orderOut(_ sender: Any?) {
+    orderOutCount += 1
+    super.orderOut(sender)
   }
 }
