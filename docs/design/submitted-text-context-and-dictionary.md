@@ -324,6 +324,14 @@ A user-authorized, read-only diagnostic of pane `%212` showed the submitted sent
 
 The user deferred a proposed bounded, read-only tmux integration. Purrr therefore still uses accessibility-based input tracking only. It does not read tmux panes automatically, infer Final text from whole-screen terminal output, or add a word from this diagnostic. Terminal submission capture remains unsupported wherever a readable input value is unavailable. No general claim is made about Typeless terminal compatibility.
 
+### Recording strip visibility (2026-10-15)
+
+The strip controller previously animated window alpha asynchronously. A generation check protected the hide completion handler, but not the animation's alpha mutations. Presentation now sets the strip and its shadow to full opacity synchronously, and dismissal orders both windows out synchronously; there is no delayed hide callback or window-alpha animation to affect a subsequent presentation. Existing SwiftUI content transitions remain unchanged.
+
+The existing recording clock also restores a window that is ordered out or has become transparent. It checks cancellation and recording state before doing so, preventing a cancelled clock from presenting a strip for a later session. Window lifecycle logs contain no transcription text or credentials.
+
+Two AppKit regression tests exercise repeated show/hide cycles, immediate strip and shadow visibility, non-key/non-main behavior, and recovery from an ordered-out or transparent window. All 54 tests pass. These tests cover the presentation failure paths; the user's intermittent live incident was not directly reproduced or proven to have a single cause.
+
 Verification: 52 automated tests passed. Added deterministic regressions cover unreadable Return/Command-Return in single- and multiline controls, a read failure versus a genuinely cleared field, recovery after readable edits resume, unchanged pre-insertion text, pending key refresh, placeholder values, joining/splitting names in both modes, and persistence of an approved Translate name correction while an ordinary rephrasing is rejected. Semantic-review integration tests supply explicit decisions; they do not establish the live model's classification accuracy. No production history, vocabulary, or remote model request was modified or submitted during implementation testing. Previously excluded Translate or word-boundary edits may now appear as older unchecked edits; they require the existing explicit Check action rather than automatic re-review on launch.
 
 ### Local source of truth

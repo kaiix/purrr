@@ -751,7 +751,10 @@ final class AppModel: ObservableObject {
     clockTask = Task { [weak self] in
       while !Task.isCancelled {
         try? await Task.sleep(for: .milliseconds(100))
-        guard let self, let startedAt = self.sessionStartedAt else { return }
+        guard !Task.isCancelled, let self, self.phase == .recording,
+          let startedAt = self.sessionStartedAt
+        else { return }
+        self.panelController.ensureVisibleWhileRecording()
         self.elapsed = Date().timeIntervalSince(startedAt)
         if self.elapsed >= 9 * 60 {
           self.stopRecording()

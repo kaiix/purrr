@@ -1,13 +1,22 @@
 import AppKit
+import OSLog
 import SwiftUI
 
 @MainActor
 final class TranscriptionPanelController {
   private let panel: NSPanel
   private let shadow = CapsuleShadowPanel(capsuleSize: TranscriptionBarLayout.stripSize)
-  private var generation = 0
+  private static let logger = Logger(
+    subsystem: "io.github.kaiix.purrr", category: "TranscriptionPanel")
 
-  init(model: AppModel) {
+  convenience init(model: AppModel) {
+    let hostingView = NSHostingView(rootView: TranscriptionBarView(model: model))
+    hostingView.sizingOptions = []
+    hostingView.safeAreaRegions = []
+    self.init(contentView: hostingView)
+  }
+
+  init(contentView: NSView) {
     let panelSize = TranscriptionBarLayout.panelSize
     panel = NSPanel(
       contentRect: NSRect(origin: .zero, size: panelSize),
@@ -19,16 +28,14 @@ final class TranscriptionPanelController {
     panel.isOpaque = false
     panel.backgroundColor = .clear
     panel.hasShadow = false
+    panel.isReleasedWhenClosed = false
     panel.hidesOnDeactivate = false
     panel.acceptsMouseMovedEvents = true
     panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
 
-    let hostingView = NSHostingView(rootView: TranscriptionBarView(model: model))
-    hostingView.sizingOptions = []
-    hostingView.safeAreaRegions = []
-    hostingView.frame = NSRect(origin: .zero, size: panelSize)
-    hostingView.autoresizingMask = [.width, .height]
-    panel.contentView = hostingView
+    contentView.frame = NSRect(origin: .zero, size: panelSize)
+    contentView.autoresizingMask = [.width, .height]
+    panel.contentView = contentView
     panel.contentMinSize = panelSize
     panel.contentMaxSize = panelSize
   }
@@ -38,48 +45,25 @@ final class TranscriptionPanelController {
     panel.setContentSize(panelSize)
     panel.contentView?.frame = NSRect(origin: .zero, size: panelSize)
     position()
-    generation += 1
-    if panel.isVisible || reduceMotion {
-      panel.alphaValue = 1
-      shadow.alphaValue = 1
-      panel.orderFrontRegardless()
-      shadow.attach(below: panel)
-    } else {
-      panel.alphaValue = 0
-      shadow.alphaValue = 0
-      panel.orderFrontRegardless()
-      shadow.attach(below: panel)
-      NSAnimationContext.runAnimationGroup { context in
-        context.duration = Self.fadeDuration
-        panel.animator().alphaValue = 1
-        shadow.animator().alphaValue = 1
-      }
-    }
+    // Window alpha animations outlive their completion-handler guards. Keep presentation
+    // synchronous so an earlier fade-out cannot make a new recording invisible.
+    panel.alphaValue = 1
+    shadow.alphaValue = 1
+    panel.orderFrontRegardless()
+    shadow.attach(below: panel)
+    Self.logger.info("Presented transcription panel")
   }
 
   func hide() {
-    generation += 1
-    guard !reduceMotion else {
-      panel.orderOut(nil)
-      return
-    }
-    let hiding = generation
-    NSAnimationContext.runAnimationGroup { context in
-      context.duration = Self.fadeDuration
-      panel.animator().alphaValue = 0
-      shadow.animator().alphaValue = 0
-    } completionHandler: { [weak self] in
-      Task { @MainActor in
-        guard let self, self.generation == hiding else { return }
-        self.panel.orderOut(nil)
-      }
-    }
+    panel.orderOut(nil)
+    shadow.orderOut(nil)
+    Self.logger.info("Hid transcription panel")
   }
 
-  private static let fadeDuration = 0.12
-
-  private var reduceMotion: Bool {
-    NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+  func ensureVisibleWhileRecording() {
+    guard !panel.isVisible || panel.alphaValue < 1 else { return }
+    Self.logger.notice("Restoring a hidden transcription panel during recording")
+    show()
   }
 
   private func position() {
@@ -91,7 +75,6 @@ final class TranscriptionPanelController {
     )
     panel.setFrameOrigin(origin)
   }
-
 }
 
 // The soft shadow under a charcoal capsule. It is a separate click-through window so the
@@ -135,4 +118,3 @@ final class CapsuleShadowPanel: NSPanel {
     if self.parent !== parent { parent.addChildWindow(self, ordered: .below) }
   }
 }
-
