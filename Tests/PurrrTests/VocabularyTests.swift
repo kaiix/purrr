@@ -31,7 +31,7 @@ final class VocabularyTests: XCTestCase {
   func testFormattingAdditionsDeletionsAndNumbersAreNotVocabulary() {
     let changes = [
       ("Pronoun Gender is useful.", "pronoun gender is useful!"),
-      ("Open AllDay please.", "Open all day please."),
+      ("Open the app.", "Open  the app."),
       ("Open the app.", "Please open the app."),
       ("Please open the app.", "Open the app."),
       ("Set it to 123 today.", "Set it to 456 today."),
@@ -46,18 +46,36 @@ final class VocabularyTests: XCTestCase {
     }
   }
 
-  func testUnconfirmedTranslateAndLongRewritesAreExcluded() {
+  func testUnconfirmedAndLongRewritesAreExcludedInBothModes() {
     var value = entry(before: "Open TypeList please.", after: "Open typeless please.")
-    value.mode = .translate
-    XCTAssertTrue(VocabularyCandidateExtractor.candidates(from: value).isEmpty)
-    value.mode = .dictate
     value.submissionState = .unknown
-    XCTAssertTrue(VocabularyCandidateExtractor.candidates(from: value).isEmpty)
+    for mode in SessionMode.allCases {
+      value.mode = mode
+      XCTAssertTrue(VocabularyCandidateExtractor.candidates(from: value).isEmpty)
+    }
 
     let before = Array(repeating: "before", count: 513).joined(separator: " ")
     let after = Array(repeating: "after", count: 513).joined(separator: " ")
     XCTAssertTrue(
       VocabularyCandidateExtractor.candidates(from: entry(before: before, after: after)).isEmpty)
+  }
+
+  func testNameJoiningAndSplittingReachSemanticReviewInBothModes() throws {
+    for mode in SessionMode.allCases {
+      for (before, after) in [("Open Router", "OpenRouter"), ("OpenRouter", "Open Router")] {
+        var value = entry(
+          before: "Could you test which \(before) providers are usable?",
+          after: "Could you test which \(after) providers are usable?")
+        value.mode = mode
+        value.rawTranscript = "A different source-language transcript"
+        let proposals = VocabularyCandidateExtractor.candidates(from: value)
+        XCTAssertEqual(proposals.map(\.originalTerm), [before])
+        XCTAssertEqual(proposals.map(\.correctedTerm), [after])
+        XCTAssertFalse(try XCTUnwrap(proposals.first).isSemanticallyReviewed)
+        value.submittedText = value.processedText
+        XCTAssertTrue(VocabularyCandidateExtractor.candidates(from: value).isEmpty)
+      }
+    }
   }
 
   @MainActor
@@ -178,9 +196,6 @@ final class VocabularyTests: XCTestCase {
     try store.setCollectsEdits(false)
     XCTAssertTrue(try reviewAndCollect(store, entry: revision, now: now).isEmpty)
     try store.setCollectsEdits(true)
-    revision.mode = .translate
-    XCTAssertTrue(try reviewAndCollect(store, entry: revision, now: now).isEmpty)
-    revision.mode = .dictate
     revision.submissionState = .unknown
     XCTAssertTrue(try reviewAndCollect(store, entry: revision, now: now).isEmpty)
     revision.submissionState = .confirmed

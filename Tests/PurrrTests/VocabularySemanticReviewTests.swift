@@ -56,6 +56,40 @@ final class VocabularySemanticReviewTests: XCTestCase {
   }
 
   @MainActor
+  func testTranslateCollectsReviewedNameJoinsButNotTranslationRephrasing() throws {
+    let root = temporaryStorage()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = VocabularyStore(storageURL: root)
+    var name = entry(
+      before: "Which Open Router providers are usable?",
+      after: "Which OpenRouter providers are usable?")
+    name.mode = .translate
+    name.rawTranscript = "哪些服务可以使用？"
+    var wording = entry(before: "The provider is usable.", after: "The provider is available.")
+    wording.mode = .translate
+    let now = name.completedAt.addingTimeInterval(1)
+    store.refresh(from: [name, wording], now: now)
+    let proposals = store.unreviewedCandidates
+    XCTAssertEqual(Set(proposals.map(\.historyID)), [name.id, wording.id])
+    XCTAssertTrue(store.words.isEmpty, "A raw text difference cannot add a word")
+    let decisions = proposals.map {
+      VocabularyReviewDecision(
+        candidateID: $0.id,
+        action: $0.historyID == name.id ? .termCorrection : .ordinaryEdit,
+        term: $0.historyID == name.id ? "OpenRouter" : nil)
+    }
+    let added = try store.applyReview(
+      decisions, proposals: proposals, automaticallyAdd: true, now: now)
+    XCTAssertEqual(added.map(\.term), ["OpenRouter"])
+    XCTAssertEqual(store.processingTerms, ["OpenRouter"])
+    XCTAssertTrue(store.unreviewedCandidates.isEmpty)
+    let restored = VocabularyStore(storageURL: root)
+    restored.refresh(from: [name, wording], now: now)
+    XCTAssertEqual(restored.processingTerms, ["OpenRouter"])
+    XCTAssertTrue(restored.unreviewedCandidates.isEmpty)
+  }
+
+  @MainActor
   func testUncertainEditsStayAvailableForConfirmationWithoutAutomaticCollection() throws {
     let root = temporaryStorage()
     defer { try? FileManager.default.removeItem(at: root) }

@@ -114,6 +114,7 @@ struct SubmissionTrackingState {
   private(set) var target: SubmissionTargetDescriptor
   private(set) var lastNonEmptyText: String?
   private var hasObservedTrackedText = false
+  private var requiresReadableUpdate = false
   private var candidate: Candidate?
 
   init(
@@ -142,6 +143,14 @@ struct SubmissionTrackingState {
       targetMatch.relationship == .sameControl
       || (targetMatch.relationship == .uncertain && hasLineage)
 
+    if sameTarget, snapshotText == nil || text == snapshotTarget.placeholder {
+      invalidateSnapshot()
+      return .continueTracking
+    }
+    if !hasObservedTrackedText, text == initialValue {
+      return .continueTracking
+    }
+
     if !sameTarget, hasLineage, snapshotTarget.isEditable {
       target = snapshotTarget
       updateTrackedText(text)
@@ -151,6 +160,10 @@ struct SubmissionTrackingState {
       {
         self.candidate = nil
       }
+      return .continueTracking
+    }
+
+    if requiresReadableUpdate && (!sameTarget || !hasText) {
       return .continueTracking
     }
 
@@ -198,10 +211,11 @@ struct SubmissionTrackingState {
       if case .confirmed = decision {
         return decision
       }
+    } else {
+      invalidateSnapshot()
     }
 
-    let permitsProcessedFallback = evidence == .returnKey || evidence == .commandReturn
-    guard let finalText = finalText(allowProcessedFallback: permitsProcessedFallback) else {
+    guard let finalText = finalText() else {
       return .continueTracking
     }
     if evidence == .commandReturn
@@ -219,7 +233,7 @@ struct SubmissionTrackingState {
     if let candidate {
       return .confirmed(text: candidate.text, evidence: candidate.evidence)
     }
-    guard let finalText = finalText(allowProcessedFallback: false) else {
+    guard let finalText = finalText() else {
       return .continueTracking
     }
     return .confirmed(text: finalText, evidence: evidence)
@@ -229,8 +243,14 @@ struct SubmissionTrackingState {
     candidate = nil
   }
 
+  mutating func invalidateSnapshot() {
+    requiresReadableUpdate = true
+    candidate = nil
+  }
+
   private mutating func updateTrackedText(_ text: String) {
     hasObservedTrackedText = true
+    requiresReadableUpdate = false
     lastNonEmptyText = text
   }
 
@@ -244,17 +264,12 @@ struct SubmissionTrackingState {
       || SubmissionObservationLogic.hasTextContinuity(processedText, text)
   }
 
-  private func finalText(allowProcessedFallback: Bool) -> String? {
+  private func finalText() -> String? {
+    guard !requiresReadableUpdate else { return nil }
     if let lastNonEmptyText,
       !lastNonEmptyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     {
       return lastNonEmptyText
-    }
-    if allowProcessedFallback,
-      initialValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-      !processedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    {
-      return processedText
     }
     return nil
   }
@@ -414,6 +429,8 @@ final class SubmittedTextObserver {
     }
 
     guard SubmissionObservationLogic.shouldRefreshAfterKey(event) else { return }
+    // A key can change the value before the delayed accessibility refresh runs.
+    observation.trackingState.invalidateSnapshot()
     resetInactivityTimer(for: observation)
     scheduleKeyRefresh(for: observation)
   }
@@ -458,7 +475,10 @@ final class SubmittedTextObserver {
       finishAfterDestinationLoss(observation)
       return false
     }
-    guard let snapshot = currentSnapshot(for: observation) else { return false }
+    guard let snapshot = currentSnapshot(for: observation) else {
+      observation.trackingState.invalidateSnapshot()
+      return false
+    }
     updateObservedElement(snapshot.element, for: observation)
     let didFinish = apply(
       observation.trackingState.observe(text: snapshot.text, target: snapshot.target),

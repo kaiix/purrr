@@ -22,7 +22,7 @@ enum VocabularyCandidateExtractor {
   }
 
   static func candidates(from entry: HistoryEntry) -> [VocabularyCandidate] {
-    guard entry.mode == .dictate, entry.status == .succeeded,
+    guard entry.status == .succeeded,
       entry.submissionState == .confirmed,
       let original = entry.processedText?.precomposedStringWithCanonicalMapping,
       let corrected = entry.submittedText?.precomposedStringWithCanonicalMapping,
@@ -77,7 +77,6 @@ enum VocabularyCandidateExtractor {
           let source = String(original[oldSpan])
           let destination = String(corrected[newSpan])
           if isPossibleTerm(source), isPossibleTerm(destination),
-            formattingKey(source) != formattingKey(destination),
             !isIdentifierFragment(oldSpan, in: original),
             !isIdentifierFragment(newSpan, in: corrected)
           {
@@ -114,10 +113,6 @@ enum VocabularyCandidateExtractor {
       return result.count <= 512
     }
     return result
-  }
-
-  private static func formattingKey(_ text: String) -> String {
-    String(text.lowercased().filter { $0.isLetter || $0.isNumber })
   }
 
   private static func candidateID(

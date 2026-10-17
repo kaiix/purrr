@@ -203,11 +203,85 @@ final class SubmissionObservationLogicTests: XCTestCase {
     )
   }
 
+  func testReturnNeverConfirmsAnUnreadableDestinationUsingProcessedText() {
+    for role in [kAXTextFieldRole as String, kAXTextAreaRole as String] {
+      for evidence in [SubmissionEvidence.returnKey, .commandReturn] {
+        let target = descriptor(role: role, identifier: "unreadable-input")
+        var state = SubmissionTrackingState(
+          initialValue: "", processedText: "Open Router", target: target)
+        XCTAssertEqual(
+          state.beginInteraction(evidence: evidence, snapshotText: nil, snapshotTarget: target),
+          .continueTracking)
+        XCTAssertEqual(state.observe(text: nil, target: target), .continueTracking)
+        XCTAssertEqual(state.concludeEditing(evidence: .inactivity), .continueTracking)
+        XCTAssertFalse(state.hasPendingCandidate)
+        XCTAssertNil(state.lastNonEmptyText)
+      }
+    }
+  }
+
+  func testUnreadableSnapshotIsNotAFieldClearAndCannotConfirmStaleText() {
+    let target = descriptor(identifier: "input")
+    var state = SubmissionTrackingState(
+      initialValue: "", processedText: "Open Router", target: target)
+    _ = state.observe(text: "Open Router", target: target)
+    _ = state.beginInteraction(
+      evidence: .returnKey, snapshotText: "Open Router", snapshotTarget: target)
+
+    XCTAssertEqual(state.observe(text: nil, target: target), .continueTracking)
+    XCTAssertFalse(state.hasPendingCandidate)
+    XCTAssertEqual(state.concludeEditing(evidence: .inactivity), .continueTracking)
+    XCTAssertEqual(state.observe(text: "", target: target), .continueTracking)
+    XCTAssertEqual(state.observe(text: "", target: target), .continueTracking)
+
+    _ = state.observe(text: "OpenRouter", target: target)
+    _ = state.beginInteraction(
+      evidence: .returnKey, snapshotText: "OpenRouter", snapshotTarget: target)
+    XCTAssertEqual(
+      state.observe(text: "", target: target),
+      .confirmed(text: "OpenRouter", evidence: .returnKey))
+  }
+
+  func testUnchangedPreInsertionTextDoesNotCountAsAnObservedPaste() {
+    let target = descriptor(role: kAXTextFieldRole as String, identifier: "existing-input")
+    var state = SubmissionTrackingState(
+      initialValue: "Open Router", processedText: "Open Router", target: target)
+    XCTAssertEqual(
+      state.beginInteraction(
+        evidence: .returnKey, snapshotText: "Open Router", snapshotTarget: target),
+      .continueTracking)
+    XCTAssertEqual(state.concludeEditing(evidence: .inactivity), .continueTracking)
+  }
+
+  func testPendingKeyRefreshCannotConfirmThePreviouslyReadValue() {
+    let target = descriptor(identifier: "input")
+    var state = SubmissionTrackingState(
+      initialValue: "", processedText: "Open Router", target: target)
+    _ = state.observe(text: "Open Router", target: target)
+    state.invalidateSnapshot()
+    XCTAssertEqual(state.concludeEditing(evidence: .focusChanged), .continueTracking)
+    _ = state.observe(text: "OpenRouter", target: target)
+    XCTAssertEqual(
+      state.concludeEditing(evidence: .inactivity),
+      .confirmed(text: "OpenRouter", evidence: .inactivity))
+  }
+
+  func testPlaceholderValueIsNotCapturedAsTheFinalEdit() {
+    let target = descriptor(identifier: "input", placeholder: "Type a message")
+    var state = SubmissionTrackingState(
+      initialValue: "", processedText: "Open Router", target: target)
+    _ = state.observe(text: "Open Router", target: target)
+    _ = state.observe(text: "Type a message", target: target)
+    XCTAssertEqual(state.concludeEditing(evidence: .inactivity), .continueTracking)
+    XCTAssertEqual(state.lastNonEmptyText, "Open Router")
+  }
+
   private func descriptor(
     windowNumber: Int = 7,
     elementIdentity: UInt = 0,
     role: String = kAXTextAreaRole as String,
     identifier: String?,
+    placeholder: String? = nil,
     ancestors: [SubmissionTargetDescriptor.Ancestor] = [],
     frame: CGRect = CGRect(x: 100, y: 100, width: 500, height: 80)
   ) -> SubmissionTargetDescriptor {
@@ -221,6 +295,7 @@ final class SubmissionObservationLogicTests: XCTestCase {
       documentIdentifier: "document://current",
       role: role,
       identifier: identifier,
+      placeholder: placeholder,
       capabilities: ["settable-value", "selected-text-range"],
       ancestors: ancestors,
       frame: frame

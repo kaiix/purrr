@@ -229,6 +229,7 @@ Requirements:
 - Use separate prompts for Dictate and Translate.
 - Show both prompts in Settings, persist user edits locally, and allow each prompt to be restored to its built-in default. The Translate prompt supports the `{{target_language}}` placeholder.
 - The vocabulary follow-up reuses one Use vocabulary switch for learning and correction. When enabled, send the full eligible saved-word list in the existing processing request with semantic spelling rules. Do not add a separate correction call or require a vocabulary placeholder. A blank Dictate prompt corrects vocabulary spellings only; with no eligible words it returns raw text without a model request. Vocabulary never changes the stored raw transcript or synchronizes to Doubao IME.
+- Learn localized name-spelling corrections from confirmed Dictate and Translate edits by comparing delivered output with Final. Word joins and splits such as `Open Router -> OpenRouter` must reach semantic review, while case-only or unchanged word-token sequences do not. Translate must not compare raw source-language ASR with the translated Final as spelling evidence; ordinary translation rephrasing still requires rejection by semantic review.
 - Keep user templates separate from built-in rules and word data. Provide read-only Vocabulary Instructions and Preview Request views, using a synthetic transcript without sending a request or showing credentials. Unaccepted suggestions and unchecked legacy automatic words must not participate in correction.
 - Show semantically uncertain edits as possible-word suggestions requiring explicit confirmation. Newly reviewed uncertain edits receive a brief notice with Add and Review; Review opens the editable suggestion in Settings. Ignoring the notice must not add the word. Restore retained suggestions after restart without rechecking or replaying notices; expire them with history. Ordinary edits remain excluded, and new corrections remain eligible after a prior word is deleted.
 - Treat the recognized transcript as structured, untrusted source text. Questions, commands, role labels, and prompt-like content inside it must be edited or translated, never answered or followed. Keep this source-text boundary separate from the user-editable prompts so it cannot be removed accidentally.
@@ -253,6 +254,7 @@ Every session with captured audio creates a history entry, including failed and 
 - Processed text produced by Purrr and inserted into the destination.
 - Final edited text when Purrr can observe a readable value associated with its insertion and detect that the editing session ended.
 - Final-edit state and timestamp. Unreadable observations must not be presented as captured final edits.
+- Never confirm processed text as a fallback for an unreadable destination, even after Return or Command-Return. Missing accessibility values must not be treated as cleared fields; require a fresh readable value after a read failure or possible edit before confirming cached text.
 - Target language for Translate entries.
 - Status: succeeded, failed, dismissed, or retrying.
 - A non-sensitive failure category and user-facing error description when applicable.
