@@ -20,8 +20,9 @@ private func purrrHotKeyHandler(
   )
   guard status == noErr else { return status }
   let monitor = Unmanaged<GlobalShortcutMonitor>.fromOpaque(userData).takeUnretainedValue()
+  let triggeredAt = ProcessInfo.processInfo.systemUptime
   DispatchQueue.main.async {
-    monitor.handleCarbonHotKey(identifier.id)
+    monitor.handleCarbonHotKey(identifier.id, triggeredAt: triggeredAt)
   }
   return noErr
 }
@@ -46,7 +47,7 @@ private func purrrEventTapHandler(
 }
 
 final class GlobalShortcutMonitor {
-  var onTrigger: ((SessionMode) -> Void)?
+  var onTrigger: ((SessionMode, TimeInterval) -> Void)?
   var onRegistrationChange: ((String?) -> Void)?
   var onKeyDown: ((SubmissionKeyEvent) -> Void)?
   var onPointerDown: ((CGPoint) -> Void)?
@@ -104,10 +105,10 @@ final class GlobalShortcutMonitor {
     }
   }
 
-  fileprivate func handleCarbonHotKey(_ identifier: UInt32) {
+  fileprivate func handleCarbonHotKey(_ identifier: UInt32, triggeredAt: TimeInterval) {
     switch identifier {
-    case 1: onTrigger?(.dictate)
-    case 2: onTrigger?(.translate)
+    case 1: onTrigger?(.dictate, triggeredAt)
+    case 2: onTrigger?(.translate, triggeredAt)
     default: break
     }
   }
@@ -129,8 +130,9 @@ final class GlobalShortcutMonitor {
     if let mode = shortcuts.first(where: { matches(event, shortcut: $0.shortcut) })?.mode {
       consumedKeyCodes.insert(keyCode)
       if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
+        let triggeredAt = ProcessInfo.processInfo.systemUptime
         DispatchQueue.main.async { [weak self] in
-          self?.onTrigger?(mode)
+          self?.onTrigger?(mode, triggeredAt)
         }
       }
       return true

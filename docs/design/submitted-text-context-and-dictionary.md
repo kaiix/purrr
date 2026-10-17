@@ -360,6 +360,22 @@ Validation: the new expectations failed with the previous recovery logic and pas
 
 After restarting, the user tried multiple recording starts and stops and confirmed that the strip no longer flashed. The new process's observed logs showed normal presentation and dismissal without the earlier recovery-driven repeat presentation. This validates the reported scenario; other long-running or desktop-management transitions have not been exhaustively verified.
 
+### Recording startup latency investigation (2026-10-17)
+
+The user subsequently reported that the interval between pressing the shortcut and seeing the strip felt slower. The existing presentation logs cannot measure that interval or establish a regression. Startup still captures the destination, checks microphone permission, starts the speech bridge and audio engine, and only then presents the strip. Those operations run through the main actor. The visibility watchdog begins after presentation and does not intentionally delay startup.
+
+Added one numeric-only `RecordingStartup` unified-log event per successful start. The shortcut callback captures monotonic uptime before dispatching to the main queue, and startup records dispatch, destination capture, permission, session/speech setup, audio startup, UI preparation, window presentation, and total milliseconds. Menu-triggered starts use the same measurement with their call time as the starting point. No audio, field contents, application identifiers, or credentials are logged. This is diagnostic instrumentation only; startup order, shortcut behavior, and visibility recovery are unchanged.
+
+The measurement ends when window ordering returns, not when the compositor displays the first frame, and cannot account for physical-key-to-callback delivery latency. Attempts that fail before recording starts do not report a successful start. Cancelling after recording starts does not invalidate its already logged startup timing.
+
+Validation: all 60 tests and strict source formatting passed. `Scripts/compile_and_run.sh` packaged and restarted the diagnostic build; strict bundle signature verification and the running executable path were checked. The user then exercised the shortcut and cancellation path, verifying that the new event is emitted in the running application.
+
+Seven starts were captured from the same process. The first took 484.5 ms, including 127.3 ms for audio startup, 197.9 ms for UI preparation, and 142.3 ms for window presentation. The subsequent six took 200.0, 206.4, 216.2, 230.2, 231.0, and 259.4 ms, averaging 223.9 ms. Their audio startup averaged 169.2 ms and ranged from 91.5 to 255.1 ms. Callback-to-start dispatch was 0.1 to 0.5 ms and destination capture was 1.1 to 16.3 ms across all seven starts. No visibility recovery appeared between their presentation and dismissal events.
+
+These samples identify synchronous audio startup as the dominant recurring cost and show additional cold UI preparation/presentation cost. They do not prove a slowdown relative to an older version because no equivalent baseline exists. They also do not isolate individual UI preparation operations or measure actual compositor latency. A possible next change is to prepare the strip before the first shortcut and display an explicit starting state while audio initialization runs off the main actor. That would require cancellation and startup-failure handling without representing the microphone as ready prematurely. No such behavioral change has been made as part of this investigation.
+
+The user declined an additional starting state and chose to keep the current startup behavior for further observation. Retain the timing telemetry; this proposed behavior change is deferred and requires a new request.
+
 ### Local source of truth
 
 The local model should support at least:

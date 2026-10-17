@@ -2,6 +2,7 @@ import AVFoundation
 import AppKit
 import Combine
 import Foundation
+import OSLog
 
 enum ConnectionTestStatus: Equatable {
   case idle
@@ -23,6 +24,9 @@ enum SettingsTab: Hashable {
 
 @MainActor
 final class AppModel: ObservableObject {
+  private static let startupLogger = Logger(
+    subsystem: "io.github.kaiix.purrr", category: "RecordingStartup")
+
   @Published private(set) var phase: SessionPhase = .idle
   @Published private(set) var activeMode: SessionMode?
   @Published private(set) var audioLevel: Double = 0
@@ -100,9 +104,9 @@ final class AppModel: ObservableObject {
       }
       .store(in: &cancellables)
 
-    shortcuts.onTrigger = { [weak self] mode in
+    shortcuts.onTrigger = { [weak self] mode, triggeredAt in
       Task { @MainActor in
-        self?.toggle(mode)
+        self?.toggle(mode, triggeredAt: triggeredAt)
       }
     }
     shortcuts.onRegistrationChange = { [weak self] message in
@@ -247,7 +251,9 @@ final class AppModel: ObservableObject {
     windows.showHistory(history: history, model: self)
   }
 
-  func toggle(_ mode: SessionMode) {
+  func toggle(
+    _ mode: SessionMode, triggeredAt: TimeInterval = ProcessInfo.processInfo.systemUptime
+  ) {
     if phase == .recording {
       guard activeMode == mode else { return }
       stopRecording()
@@ -257,7 +263,7 @@ final class AppModel: ObservableObject {
     isStartingSession = true
     Task {
       defer { isStartingSession = false }
-      await begin(mode)
+      await begin(mode, triggeredAt: triggeredAt)
     }
   }
 
@@ -450,7 +456,8 @@ final class AppModel: ObservableObject {
     )
   }
 
-  private func begin(_ mode: SessionMode) async {
+  private func begin(_ mode: SessionMode, triggeredAt: TimeInterval) async {
+    let beganAt = ProcessInfo.processInfo.systemUptime
     if settings.llmEnabled && !settings.isLLMConfigured {
       showTransientFailure("Finish LLM setup first.", title: "Set up LLM", action: .llm)
       return
@@ -461,11 +468,13 @@ final class AppModel: ObservableObject {
       return
     }
     let requestedDestination = delivery.captureDestination()
+    let capturedAt = ProcessInfo.processInfo.systemUptime
     guard await AudioRecorder.requestPermission() else {
       showTransientFailure(
         "Allow microphone access in System Settings.", title: "Mic blocked", action: .general)
       return
     }
+    let permittedAt = ProcessInfo.processInfo.systemUptime
 
     currentSessionID &+= 1
     activeMode = mode
@@ -477,9 +486,13 @@ final class AppModel: ObservableObject {
     audioLevel = 0
     statusMessage = mode.title
 
+    let speechStartedAt: TimeInterval
+    let audioStartedAt: TimeInterval
     do {
       try speechEngine.start(sessionID: currentSessionID)
+      speechStartedAt = ProcessInfo.processInfo.systemUptime
       try audioRecorder.start()
+      audioStartedAt = ProcessInfo.processInfo.systemUptime
     } catch {
       speechEngine.cancel()
       resetSession()
@@ -491,7 +504,15 @@ final class AppModel: ObservableObject {
     sessionStartedAt = Date()
     startClock()
     installEscapeMonitor()
-    panelController.show()
+    let panel = panelController
+    let panelPreparedAt = ProcessInfo.processInfo.systemUptime
+    panel.show()
+    let presentedAt = ProcessInfo.processInfo.systemUptime
+    // Measure callback-to-ordering latency, not the first frame drawn by the compositor.
+    // Keep one numeric-only event per successful start; never include destination text.
+    Self.startupLogger.info(
+      "Recording startup (ms): dispatch=\((beganAt - triggeredAt) * 1_000, format: .fixed(precision: 1)) capture=\((capturedAt - beganAt) * 1_000, format: .fixed(precision: 1)) permission=\((permittedAt - capturedAt) * 1_000, format: .fixed(precision: 1)) speechSetup=\((speechStartedAt - permittedAt) * 1_000, format: .fixed(precision: 1)) audio=\((audioStartedAt - speechStartedAt) * 1_000, format: .fixed(precision: 1)) ui=\((panelPreparedAt - audioStartedAt) * 1_000, format: .fixed(precision: 1)) present=\((presentedAt - panelPreparedAt) * 1_000, format: .fixed(precision: 1)) total=\((presentedAt - triggeredAt) * 1_000, format: .fixed(precision: 1))"
+    )
   }
 
   private func stopRecording() {
