@@ -334,6 +334,20 @@ Two AppKit regression tests exercise repeated show/hide cycles, immediate strip 
 
 Verification: 52 automated tests passed. Added deterministic regressions cover unreadable Return/Command-Return in single- and multiline controls, a read failure versus a genuinely cleared field, recovery after readable edits resume, unchanged pre-insertion text, pending key refresh, placeholder values, joining/splitting names in both modes, and persistence of an approved Translate name correction while an ordinary rephrasing is rejected. Semantic-review integration tests supply explicit decisions; they do not establish the live model's classification accuracy. No production history, vocabulary, or remote model request was modified or submitted during implementation testing. Previously excluded Translate or word-boundary edits may now appear as older unchecked edits; they require the existing explicit Check action rather than automatic re-review on launch.
 
+### Recording strip visibility follow-up (2026-10-17)
+
+During a user-reported live failure, Purrr logged presentation of the recording strip without a subsequent hide, and the strip's Window Server record had full opacity and an in-bounds frame but no onscreen flag. The previous recovery did not trigger. The previous tests covered ordering out and transparency, not a window that remained logically presented while absent from the active desktop. A process sample showed the main thread servicing its event loop rather than a persistent blocking call. These observations identify a gap in the recovery checks; they do not establish which OS transition originally removed the window from view.
+
+The strip, its shadow, and the vocabulary notice now explicitly use `canJoinAllApplications` alongside their existing Spaces/full-screen behaviors. Apple documents this behavior for floating windows and system overlays that can join other applications' Stage Manager sets and full-screen spaces. See [Apple's collection behavior documentation](https://developer.apple.com/documentation/appkit/nswindow/collectionbehavior-swift.struct/canjoinallapplications). The window level remains floating; the fix does not elevate the strip above security dialogs or activate Purrr.
+
+Recording recovery now checks display bounds, active-Space membership, native occlusion state, and the Window Server record for exactly the strip's own window ID. A valid query with no matching record or no onscreen flag triggers recovery even if native visibility flags look healthy. An unavailable query remains unknown and falls back to the native checks. Recovery reorders the panel and shadow and repositions the strip within a visible display. Display/occlusion/Window Server checks run at most once per second, using monotonic time; ordering-out and transparency checks remain immediate. No screenshot, other application's content, or transcript is collected by these checks.
+
+The AppKit tests cover inactive-Space and occlusion recovery, an offscreen frame, disagreement between native flags and the Window Server, and throttling of persistent occlusion without real sleeps. Existing focus and strip/shadow show-hide tests remain. Simulated native flags are an OS-boundary test double, not proof that every Spaces, full-screen, or Stage Manager transition works end to end.
+
+Validation: all 58 tests and source formatting passed. The six window tests also passed after adding a guard for invalid window IDs. `Scripts/compile_and_run.sh` packaged and restarted the app; strict bundle signature verification and the running bundle path were checked.
+
+After restarting, the user repeated recording in the previously failing context and confirmed that the strip was visible. The new process logged presentation followed by normal dismissal. The subsequent metadata read occurred after dismissal and therefore does not independently prove onscreen visibility during that recording. Long-running use and every desktop-management transition have not been exhaustively verified.
+
 ### Local source of truth
 
 The local model should support at least:

@@ -6,6 +6,7 @@ import SwiftUI
 final class TranscriptionPanelController {
   private let panel: NSPanel
   private let shadow = CapsuleShadowPanel(capsuleSize: TranscriptionBarLayout.stripSize)
+  private var lastVisibilityCheckAt: TimeInterval?
   private static let logger = Logger(
     subsystem: "io.github.kaiix.purrr", category: "TranscriptionPanel")
 
@@ -16,14 +17,17 @@ final class TranscriptionPanelController {
     self.init(contentView: hostingView)
   }
 
-  init(contentView: NSView) {
+  init(contentView: NSView, panel: NSPanel? = nil) {
     let panelSize = TranscriptionBarLayout.panelSize
-    panel = NSPanel(
-      contentRect: NSRect(origin: .zero, size: panelSize),
-      styleMask: [.borderless, .nonactivatingPanel],
-      backing: .buffered,
-      defer: true
-    )
+    self.panel =
+      panel
+      ?? NSPanel(
+        contentRect: NSRect(origin: .zero, size: panelSize),
+        styleMask: [.borderless, .nonactivatingPanel],
+        backing: .buffered,
+        defer: true
+      )
+    let panel = self.panel
     panel.level = .floating
     panel.isOpaque = false
     panel.backgroundColor = .clear
@@ -31,7 +35,9 @@ final class TranscriptionPanelController {
     panel.isReleasedWhenClosed = false
     panel.hidesOnDeactivate = false
     panel.acceptsMouseMovedEvents = true
-    panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+    panel.collectionBehavior = [
+      .canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary, .stationary,
+    ]
 
     contentView.frame = NSRect(origin: .zero, size: panelSize)
     contentView.autoresizingMask = [.width, .height]
@@ -55,15 +61,52 @@ final class TranscriptionPanelController {
   }
 
   func hide() {
+    lastVisibilityCheckAt = nil
     panel.orderOut(nil)
     shadow.orderOut(nil)
     Self.logger.info("Hid transcription panel")
   }
 
-  func ensureVisibleWhileRecording() {
-    guard !panel.isVisible || panel.alphaValue < 1 else { return }
-    Self.logger.notice("Restoring a hidden transcription panel during recording")
+  func ensureVisibleWhileRecording(now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+    if !panel.isVisible || panel.alphaValue < 1 {
+      Self.logger.notice("Restoring an ordered-out or transparent transcription panel")
+      show()
+      return
+    }
+    // Native visibility flags can remain true for a window missing from the active
+    // desktop. Check its Window Server record, but not on every recording tick.
+    if let lastVisibilityCheckAt, now - lastVisibilityCheckAt < 1 { return }
+    lastVisibilityCheckAt = now
+    let onScreen = NSScreen.screens.contains { $0.visibleFrame.contains(panel.frame) }
+    let onActiveSpace = panel.isOnActiveSpace
+    let occluded = !panel.occlusionState.contains(.visible)
+    let serverVisible = windowServerVisibility()
+    guard !onScreen || !onActiveSpace || occluded || serverVisible == false else {
+      return
+    }
+    Self.logger.notice(
+      "Restoring transcription panel: ordered=\(self.panel.isVisible) activeSpace=\(onActiveSpace) occluded=\(occluded) onScreen=\(onScreen) serverVisible=\(String(describing: serverVisible), privacy: .public)"
+    )
+    if !onActiveSpace || occluded || serverVisible == false {
+      panel.orderOut(nil)
+      shadow.orderOut(nil)
+    }
     show()
+  }
+
+  private func windowServerVisibility() -> Bool? {
+    // Query exactly this window. Metadata remains available without screen capture.
+    guard let windowID = CGWindowID(exactly: panel.windowNumber), windowID != kCGNullWindowID else {
+      return false
+    }
+    guard
+      let records = CGWindowListCopyWindowInfo(.optionIncludingWindow, windowID)
+        as? [[String: Any]]
+    else { return nil }
+    guard
+      let record = records.first(where: { ($0[kCGWindowNumber as String] as? UInt32) == windowID })
+    else { return false }
+    return record[kCGWindowIsOnscreen as String] as? Bool ?? false
   }
 
   private func position() {
@@ -95,7 +138,9 @@ final class CapsuleShadowPanel: NSPanel {
     ignoresMouseEvents = true
     hidesOnDeactivate = false
     level = .floating
-    collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+    collectionBehavior = [
+      .canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary, .stationary,
+    ]
     let hosting = NSHostingView(
       rootView: Capsule(style: .circular)
         .fill(Color.black)

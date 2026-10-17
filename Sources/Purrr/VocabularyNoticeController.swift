@@ -176,7 +176,9 @@ final class VocabularyNoticeController: ObservableObject {
     panel.hasShadow = false
     panel.hidesOnDeactivate = false
     panel.acceptsMouseMovedEvents = true
-    panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+    panel.collectionBehavior = [
+      .canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary, .stationary,
+    ]
     let hosting = NSHostingView(rootView: VocabularyNoticeView(controller: self))
     hosting.sizingOptions = []
     hosting.safeAreaRegions = []
