@@ -320,6 +320,10 @@ Regression coverage includes the reported compound name in both Dictate and Tran
 
 Validation: the reported extraction case failed before the fix and passed afterward. All 62 tests and strict formatting checks passed. `Scripts/compile_and_run.sh` packaged and restarted the app, and strict bundle signature verification and the running bundle path were checked. No production LLM request was made during validation.
 
+### Vocabulary display order (2026-10-17)
+
+Saved words are displayed by addition time, newest first, regardless of whether they were added manually or learned from an edit. When saved timestamps tie, later insertion order wins. Editing a spelling does not change its addition time, and reloads preserve the ordering. Eligible vocabulary sent to the LLM retains its existing alphabetical order, so this presentation change does not alter prompt input ordering.
+
 ### Mode-specific learning
 
 - Both modes may contribute local preferred spellings, but only after a localized user edit receives the existing same-entity semantic approval. Ordinary rephrasing and translation choices are not vocabulary corrections.

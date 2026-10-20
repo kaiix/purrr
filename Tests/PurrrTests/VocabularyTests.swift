@@ -125,6 +125,44 @@ final class VocabularyTests: XCTestCase {
   }
 
   @MainActor
+  func testWordsAreNewestFirstWithoutReorderingProcessingVocabulary() throws {
+    let root = temporaryStorage()
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let json = """
+      {
+        "words": [
+          {"id":"00000000-0000-0000-0000-000000000001","term":"Orbit","source":"manual","createdAt":"2026-10-17T08:00:00Z"},
+          {"id":"00000000-0000-0000-0000-000000000002","term":"Zed","source":"manual","createdAt":"2026-10-17T10:00:00Z"},
+          {"id":"00000000-0000-0000-0000-000000000003","term":"Beta","source":"autoAdded","createdAt":"2026-10-17T09:00:00Z","reviewedByLLM":true},
+          {"id":"00000000-0000-0000-0000-000000000004","term":"Alpha","source":"manual","createdAt":"2026-10-17T09:00:00Z"}
+        ],
+        "dismissedCandidateIDs": [],
+        "collectsEdits": true
+      }
+      """
+    try Data(json.utf8).write(to: root.appendingPathComponent("vocabulary.json"))
+
+    let store = VocabularyStore(storageURL: root)
+    XCTAssertEqual(store.words.map(\.term), ["Zed", "Alpha", "Beta", "Orbit"])
+    XCTAssertEqual(store.processingTerms, ["Alpha", "Beta", "Orbit", "Zed"])
+
+    try store.update(try XCTUnwrap(store.words.first { $0.term == "Orbit" }), term: "Aardvark")
+    XCTAssertEqual(store.words.map(\.term), ["Zed", "Alpha", "Beta", "Aardvark"])
+
+    let reloaded = VocabularyStore(storageURL: root)
+    XCTAssertEqual(reloaded.words.map(\.term), ["Zed", "Alpha", "Beta", "Aardvark"])
+    _ = try reviewAndCollect(
+      reloaded, entry: entry(before: "Open the Novah app.", after: "Open the Nova app."),
+      now: Date(timeIntervalSince1970: 2_000_000_001))
+    XCTAssertEqual(reloaded.words.map(\.term), ["Nova", "Zed", "Alpha", "Beta", "Aardvark"])
+    XCTAssertEqual(reloaded.processingTerms, ["Aardvark", "Alpha", "Beta", "Nova", "Zed"])
+    XCTAssertEqual(
+      VocabularyStore(storageURL: root).words.map(\.term),
+      ["Nova", "Zed", "Alpha", "Beta", "Aardvark"])
+  }
+
+  @MainActor
   func testOlderHistoryRequiresConfirmationAndDismissalSurvivesReload() throws {
     let root = temporaryStorage()
     defer { try? FileManager.default.removeItem(at: root) }

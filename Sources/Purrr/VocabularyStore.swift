@@ -72,7 +72,10 @@ final class VocabularyStore: ObservableObject {
   /// The existing collection switch also controls vocabulary use during processing.
   var processingTerms: [String] {
     guard collectsEdits else { return [] }
-    return words.filter { $0.source != .autoAdded || $0.reviewedByLLM == true }.map(\.term)
+    // Keep model input order independent of the newest-first display order.
+    return snapshot.words.filter { $0.source != .autoAdded || $0.reviewedByLLM == true }
+      .sorted { $0.term.localizedStandardCompare($1.term) == .orderedAscending }
+      .map(\.term)
   }
 
   var unreviewedCandidates: [VocabularyCandidate] {
@@ -293,7 +296,8 @@ final class VocabularyStore: ObservableObject {
   }
 
   private func publish() {
-    words = snapshot.words.sorted { $0.term.localizedStandardCompare($1.term) == .orderedAscending }
+    // Saved dates have second precision. Newer insertions win when timestamps tie.
+    words = snapshot.words.reversed().sorted { $0.createdAt > $1.createdAt }
     collectsEdits = snapshot.collectsEdits
     publishCandidates()
   }
