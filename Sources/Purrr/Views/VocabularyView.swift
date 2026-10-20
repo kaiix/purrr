@@ -35,33 +35,26 @@ struct VocabularyView: View {
       Form {
         Section {
           Toggle(
-            "Use vocabulary",
             isOn: Binding(
               get: { vocabulary.collectsEdits },
               set: { enabled in perform { try vocabulary.setCollectsEdits(enabled) } }
             )
-          )
+          ) {
+            Text("Use vocabulary")
+            if !vocabulary.collectsEdits || llmAvailable {
+              Text(
+                vocabulary.collectsEdits
+                  ? "Learns names and terms from your edits and fixes their spelling. Words are sent to your LLM."
+                  : "Nothing is learned or corrected. Saved words are kept."
+              )
+            }
+          }
           if vocabulary.collectsEdits && !llmAvailable {
             Label(
               "Requires an enabled, configured LLM.", systemImage: "exclamationmark.circle.fill"
             )
             .font(.callout)
             .foregroundStyle(.orange)
-          } else {
-            Text(
-              vocabulary.collectsEdits
-                ? "Learns names from your edits and uses saved spellings when processing text. Words are sent to your configured LLM API."
-                : "Off: no automatic learning or spelling guidance. Saved words are kept and can still be managed."
-            )
-            .font(.callout)
-            .foregroundStyle(.secondary)
-          }
-          if vocabulary.words.contains(where: {
-            $0.source == .autoAdded && $0.reviewedByLLM != true
-          }) {
-            Text("Unchecked auto-added words are excluded. Edit and save to confirm them.")
-              .font(.caption)
-              .foregroundStyle(.secondary)
           }
           if let message = vocabulary.storageError ?? errorMessage ?? vocabulary.reviewError {
             Label(message, systemImage: "exclamationmark.triangle.fill")
@@ -105,14 +98,21 @@ struct VocabularyView: View {
   private var pagePicker: some View {
     Picker("Vocabulary", selection: $page) {
       Text("Words").tag(Page.words)
-      Text(
-        vocabulary.candidates.isEmpty
-          ? "Suggestions" : "Suggestions (\(vocabulary.candidates.count))"
-      ).tag(Page.review)
+      suggestionsLabel.tag(Page.review)
     }
     .pickerStyle(.segmented)
     .labelsHidden()
     .fixedSize()
+  }
+
+  // A numbered symbol reads as a badge inside the native segmented control.
+  private var suggestionsLabel: Text {
+    let count = vocabulary.candidates.count
+    switch count {
+    case 0: return Text("Suggestions")
+    case 1...50: return Text("Suggestions \(Image(systemName: "\(count).circle.fill"))")
+    default: return Text("Suggestions (\(count))")
+    }
   }
 
   private var words: some View {
@@ -132,9 +132,8 @@ struct VocabularyView: View {
     } header: {
       pagePicker
     } footer: {
-      Text("Saved words remain until deleted. They are not synced to Doubao IME.")
-        .foregroundStyle(.secondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
+      Text("Words stay until you delete them. They aren’t synced to Doubao IME.")
+        .settingsFooter()
     }
   }
 
@@ -167,7 +166,8 @@ struct VocabularyView: View {
       if vocabulary.candidates.isEmpty {
         Text(
           vocabulary.collectsEdits
-            ? "No suggestions. Possible names from your edits appear here." : "Vocabulary is off."
+            ? "No suggestions. When an edit might be a name, it waits here for you to confirm, for up to 24 hours."
+            : "Vocabulary is off."
         )
         .foregroundStyle(.secondary)
       } else {
@@ -182,9 +182,10 @@ struct VocabularyView: View {
     } header: {
       if !showsCheck { pagePicker }
     } footer: {
-      Text("Suggestions need your confirmation and expire with their history after 24 hours.")
-        .foregroundStyle(.secondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
+      if !vocabulary.candidates.isEmpty {
+        Text("Suggestions need your confirmation and expire with their history after 24 hours.")
+          .settingsFooter()
+      }
     }
   }
 
@@ -230,26 +231,36 @@ private struct VocabularyWordRow: View {
             errorMessage = nil
           }
         } else {
-          Text(word.term).textSelection(.enabled)
-          if let sourceNote {
-            Text(sourceNote)
+          Text(word.term)
+          if isUnchecked {
+            Text("Not checked · not used yet")
               .font(.caption)
-              .foregroundStyle(.secondary)
+              .foregroundStyle(.orange)
+              .help("Edit and save this word to start using it.")
           }
           Spacer()
-          Button("Edit") {
-            editedTerm = word.term
-            editingWordID = word.id
+          Group {
+            Button(action: startEditing) {
+              Image(systemName: "pencil")
+            }
+            .help("Edit")
+            .accessibilityLabel("Edit \(word.term)")
+            Button(role: .destructive) {
+              perform { try vocabulary.delete(word) }
+            } label: {
+              Image(systemName: "trash")
+            }
+            .help("Delete")
+            .accessibilityLabel("Delete \(word.term)")
           }
-          Button(role: .destructive) {
-            perform { try vocabulary.delete(word) }
-          } label: {
-            Image(systemName: "trash")
-          }
-          .accessibilityLabel("Delete \(word.term)")
+          .foregroundStyle(.secondary)
         }
       }
       .frame(minHeight: 22)
+      .contentShape(Rectangle())
+      .onTapGesture(count: 2) {
+        if editingWordID != word.id { startEditing() }
+      }
       if let errorMessage {
         Text(errorMessage).font(.callout).foregroundStyle(.red)
       }
@@ -263,9 +274,14 @@ private struct VocabularyWordRow: View {
     }
   }
 
-  private var sourceNote: String? {
-    guard word.source == .autoAdded else { return nil }
-    return word.reviewedByLLM == true ? "Auto-added" : "Auto-added, not checked"
+  // Unchecked auto-added words are kept out of requests until the user saves them.
+  private var isUnchecked: Bool {
+    word.source == .autoAdded && word.reviewedByLLM != true
+  }
+
+  private func startEditing() {
+    editedTerm = word.term
+    editingWordID = word.id
   }
 
   private func save() {

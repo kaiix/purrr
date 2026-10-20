@@ -14,6 +14,7 @@ struct SettingsView: View {
       Picker("Section", selection: $model.settingsTab) {
         Text("General").tag(SettingsTab.general)
         Text("LLM").tag(SettingsTab.llm)
+        Text("Prompts").tag(SettingsTab.prompts)
         Text("Vocabulary").tag(SettingsTab.vocabulary)
       }
       .pickerStyle(.segmented)
@@ -26,6 +27,13 @@ struct SettingsView: View {
         general
       case .llm:
         languageModel
+      case .prompts:
+        LLMPromptEditorView(
+          dictatePrompt: $settings.dictatePrompt, translatePrompt: $settings.translatePrompt,
+          dictateInstructions: $settings.dictateInstructions,
+          translateInstructions: $settings.translateInstructions,
+          vocabulary: model.vocabulary, targetLanguage: settings.targetLanguage,
+          llmState: llmState, onOpenLLM: { model.settingsTab = .llm })
       case .vocabulary:
         VocabularyView(
           vocabulary: model.vocabulary, editRequest: $model.vocabularyEditRequest,
@@ -59,7 +67,8 @@ struct SettingsView: View {
     let preferred: CGFloat =
       switch model.settingsTab {
       case .general: 496
-      case .llm: 800
+      case .llm: 470
+      case .prompts: 690
       case .vocabulary: 590
       }
     return min(preferred, (NSScreen.main?.visibleFrame.height ?? 900) - 64)
@@ -67,25 +76,6 @@ struct SettingsView: View {
 
   private var general: some View {
     Form {
-      Section("Permissions") {
-        permissionRow(
-          title: "Microphone",
-          detail: microphonePermissionDetail,
-          granted: microphoneStatus == .authorized,
-          actionTitle: microphoneStatus == .notDetermined ? "Allow" : "Open Settings"
-        ) {
-          handleMicrophonePermission()
-        }
-        permissionRow(
-          title: "Accessibility",
-          detail: "Needed to insert text and reserve shortcuts.",
-          granted: accessibilityGranted,
-          actionTitle: "Allow"
-        ) {
-          model.requestAccessibilityPermission()
-        }
-      }
-
       Section {
         LabeledContent("Dictate") {
           ShortcutRecorder(shortcut: settings.dictateShortcut) { candidate in
@@ -124,7 +114,7 @@ struct SettingsView: View {
         Text("Shortcuts")
       } footer: {
         HStack(alignment: .firstTextBaseline) {
-          Text("Press to start, press again to finish. Esc cancels.")
+          Text("Press once to start, again to finish. Esc cancels.")
             .foregroundStyle(.secondary)
           Spacer()
           Button("Restore Defaults") {
@@ -135,6 +125,25 @@ struct SettingsView: View {
             settings.dictateShortcut == .dictateDefault
               && settings.translateShortcut == .translateDefault
           )
+        }
+      }
+
+      Section("Permissions") {
+        permissionRow(
+          title: "Microphone",
+          detail: microphonePermissionDetail,
+          granted: microphoneStatus == .authorized,
+          actionTitle: microphoneStatus == .notDetermined ? "Allow" : "Open Settings"
+        ) {
+          handleMicrophonePermission()
+        }
+        permissionRow(
+          title: "Accessibility",
+          detail: "Needed to insert text and reserve shortcuts.",
+          granted: accessibilityGranted,
+          actionTitle: "Allow"
+        ) {
+          model.requestAccessibilityPermission()
         }
       }
 
@@ -164,12 +173,15 @@ struct SettingsView: View {
   private var languageModel: some View {
     Form {
       Section {
-        Toggle("Polish and translate with an LLM", isOn: $settings.llmEnabled)
-        if !settings.llmEnabled {
-          Text("Off: Dictate inserts the raw transcript. Translate is unavailable.")
-            .font(.callout)
-            .foregroundStyle(.secondary)
-        } else if !settings.isLLMConfigured {
+        Toggle(isOn: $settings.llmEnabled) {
+          Text("Polish and translate with an LLM")
+          switch llmState {
+          case .off: Text("Dictate inserts the raw transcript. Translate is off.")
+          case .ready: Text("Dictate is polished and Translate is available.")
+          case .needsSetup: EmptyView()
+          }
+        }
+        if llmState == .needsSetup {
           Label("Finish setup below.", systemImage: "exclamationmark.circle.fill")
             .font(.callout)
             .foregroundStyle(.orange)
@@ -223,16 +235,20 @@ struct SettingsView: View {
               }
             }
             .labelsHidden()
-            .frame(maxWidth: .infinity, alignment: .leading)
             .disabled(model.availableLLMModels.isEmpty)
 
-            Button {
-              model.refreshLLMModels()
-            } label: {
-              Label(
-                model.availableLLMModels.isEmpty ? "Load Models" : "Refresh",
-                systemImage: "arrow.clockwise"
-              )
+            Group {
+              if model.availableLLMModels.isEmpty {
+                Button("Load Models") { model.refreshLLMModels() }
+              } else {
+                Button {
+                  model.refreshLLMModels()
+                } label: {
+                  Image(systemName: "arrow.clockwise")
+                }
+                .help("Refresh models")
+                .accessibilityLabel("Refresh models")
+              }
             }
             .disabled(!settings.hasLLMCredentials || model.modelListStatus == .loading)
           }
@@ -250,20 +266,11 @@ struct SettingsView: View {
       } header: {
         Text("OpenAI-compatible API")
       } footer: {
-        Text("Text is sent to this API only when the LLM is on.")
-          .foregroundStyle(.secondary)
-          .frame(maxWidth: .infinity, alignment: .leading)
+        Text("Text goes to this API only while the LLM is on.")
+          .settingsFooter()
       }
-
-      LLMPromptEditorView(
-        dictatePrompt: $settings.dictatePrompt, translatePrompt: $settings.translatePrompt,
-        dictateInstructions: $settings.dictateInstructions,
-        translateInstructions: $settings.translateInstructions,
-        vocabulary: model.vocabulary, targetLanguage: settings.targetLanguage,
-        llmAvailable: settings.llmEnabled && settings.isLLMConfigured)
     }
     .formStyle(.grouped)
-    .background(FormScrollIndicators())
     .task {
       guard settings.hasLLMCredentials, model.modelListStatus == .idle else { return }
       model.refreshLLMModels()
@@ -274,6 +281,11 @@ struct SettingsView: View {
     .onChange(of: settings.apiKey) { _, _ in
       model.invalidateLLMModels()
     }
+  }
+
+  private var llmState: LLMState {
+    if !settings.llmEnabled { return .off }
+    return settings.isLLMConfigured ? .ready : .needsSetup
   }
 
   // One status line: the connection test once it has run, otherwise the model list.
@@ -377,5 +389,18 @@ struct SettingsView: View {
     if !hadAccessibilityPermission && accessibilityGranted {
       model.refreshGlobalShortcuts()
     }
+  }
+}
+
+enum LLMState {
+  case off, needsSetup, ready
+}
+
+extension View {
+  // Grouped-form footers otherwise wrap their second line toward the trailing edge.
+  func settingsFooter() -> some View {
+    foregroundStyle(.secondary)
+      .multilineTextAlignment(.leading)
+      .frame(maxWidth: .infinity, alignment: .leading)
   }
 }

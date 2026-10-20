@@ -69,15 +69,19 @@ struct HistoryView: View {
   private var list: some View {
     ScrollViewReader { reader in
       List {
-        ForEach(entries) { entry in
-          HistoryRow(
-            entry: entry, model: model, expanded: $expanded,
-            isSelected: selection == entry.id,
-            copied: copied?.id == entry.id ? copied?.label : nil,
-            onCopy: { text, label in copy(text, label: label, from: entry) },
-            onRemove: { remove(entry) }
-          )
-          .id(entry.id)
+        ForEach(days, id: \.title) { day in
+          Section(day.title) {
+            ForEach(day.entries) { entry in
+              HistoryRow(
+                entry: entry, model: model, expanded: $expanded,
+                isSelected: selection == entry.id,
+                copied: copied?.id == entry.id ? copied?.label : nil,
+                onCopy: { text, label in copy(text, label: label, from: entry) },
+                onRemove: { remove(entry) }
+              )
+              .id(entry.id)
+            }
+          }
         }
       }
       .listStyle(.inset)
@@ -108,6 +112,14 @@ struct HistoryView: View {
       Text("Press \(model.settings.dictateShortcut.displayName) in any text field to dictate.")
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
+  }
+
+  // History keeps 24 hours, so rows span at most today and yesterday.
+  private var days: [(title: String, entries: [HistoryEntry])] {
+    let calendar = Calendar.current
+    let today = entries.filter { calendar.isDateInToday($0.completedAt) }
+    let earlier = entries.filter { !calendar.isDateInToday($0.completedAt) }
+    return [("Today", today), ("Yesterday", earlier)].filter { !$0.entries.isEmpty }
   }
 
   private var selectedEntry: HistoryEntry? {
@@ -259,7 +271,7 @@ private struct HistoryRow: View {
     HStack(spacing: 8) {
       Text(entry.mode.title)
         .fontWeight(.semibold)
-      Text(timestamp)
+      Text(entry.completedAt.formatted(date: .omitted, time: .shortened))
       if let note {
         Text(note.text)
           .foregroundStyle(note.color)
@@ -352,11 +364,6 @@ private struct HistoryRow: View {
       if entry.usedRawFallback { return ("Not polished", .orange) }
       return entry.submissionState == .pending ? ("Watching for edits…", .secondary) : nil
     }
-  }
-
-  private var timestamp: String {
-    let time = entry.completedAt.formatted(date: .omitted, time: .shortened)
-    return Calendar.current.isDateInToday(entry.completedAt) ? time : "Yesterday \(time)"
   }
 }
 

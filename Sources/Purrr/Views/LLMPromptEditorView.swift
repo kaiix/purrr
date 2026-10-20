@@ -7,22 +7,35 @@ struct LLMPromptEditorView: View {
   @Binding var translateInstructions: [AdditionalInstruction]
   @ObservedObject var vocabulary: VocabularyStore
   let targetLanguage: TranslationLanguage
-  let llmAvailable: Bool
+  let llmState: LLMState
+  let onOpenLLM: () -> Void
   @State private var mode: SessionMode = .dictate
   @State private var showsRules = false
   @State private var showsPreview = false
 
+  private var llmAvailable: Bool { llmState == .ready }
+
   var body: some View {
     // Read the bound values here so sheets never capture an earlier instruction list.
     let currentPreview = preview
-    Group {
-      Section("Prompts") {
-        Picker("Prompt", selection: $mode) {
-          ForEach(SessionMode.allCases) { mode in Text(mode.title).tag(mode) }
+    Form {
+      if !llmAvailable {
+        Section {
+          HStack {
+            Label(
+              llmState == .off
+                ? "The LLM is off. Prompts are saved but not used."
+                : "The LLM isn’t set up. Prompts are saved but not used.",
+              systemImage: "exclamationmark.circle.fill"
+            )
+            .foregroundStyle(.orange)
+            Spacer()
+            Button("Open LLM", action: onOpenLLM)
+          }
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
+      }
 
+      Section {
         TextEditor(text: activePrompt)
           .font(.system(size: 12.5))
           .frame(height: 132)
@@ -34,28 +47,49 @@ struct LLMPromptEditorView: View {
               .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5)
           }
           .accessibilityLabel("\(mode.title) prompt template")
-
-        VStack(alignment: .leading, spacing: 4) {
-          Text(promptHelp)
-          Text(vocabularyStatus)
+      } header: {
+        // The mode heads the page; every section below belongs to it.
+        VStack(alignment: .leading, spacing: 14) {
+          Picker("Mode", selection: $mode) {
+            ForEach(SessionMode.allCases) { mode in Text(mode.title).tag(mode) }
+          }
+          .pickerStyle(.segmented)
+          .labelsHidden()
+          .fixedSize()
+          Text("Prompt")
         }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-
-        HStack {
-          Button("Vocabulary Instructions…") { showsRules = true }
-          Spacer()
-          Button("Preview Request…") { showsPreview = true }
+      } footer: {
+        HStack(alignment: .firstTextBaseline) {
+          Text(promptHelp).settingsFooter()
           Button("Restore Default") { activePrompt.wrappedValue = defaultPrompt }
             .disabled(activePrompt.wrappedValue == defaultPrompt)
         }
       }
+
       AdditionalInstructionsView(
-        instructions: mode == .dictate ? $dictateInstructions : $translateInstructions,
-        mode: mode, llmAvailable: llmAvailable
+        instructions: mode == .dictate ? $dictateInstructions : $translateInstructions
       )
       .id(mode)
+
+      Section("Also sent") {
+        detailRow("Vocabulary", detail: vocabularyStatus, action: "View Rules") {
+          showsRules = true
+        }
+      }
+
+      // The whole request, so it sits apart from the parts that make it up.
+      Section {
+        detailRow(
+          "Full prompt",
+          detail: "The prompt, instructions and vocabulary together, for a sample sentence.",
+          action: "View Prompt"
+        ) {
+          showsPreview = true
+        }
+      }
     }
+    .formStyle(.grouped)
+    .background(FormScrollIndicators())
     .sheet(isPresented: $showsRules) {
       PromptDetailsView(
         mode: mode, prompt: currentPreview, rulesOnly: true, llmAvailable: llmAvailable)
@@ -63,6 +97,21 @@ struct LLMPromptEditorView: View {
     .sheet(isPresented: $showsPreview) {
       PromptDetailsView(
         mode: mode, prompt: currentPreview, rulesOnly: false, llmAvailable: llmAvailable)
+    }
+  }
+
+  private func detailRow(
+    _ title: String, detail: String, action: String, perform: @escaping () -> Void
+  ) -> some View {
+    HStack {
+      VStack(alignment: .leading, spacing: 3) {
+        Text(title)
+        Text(detail)
+          .font(.caption)
+          .foregroundStyle(.secondary)
+      }
+      Spacer()
+      Button(action, action: perform)
     }
   }
 
@@ -80,25 +129,21 @@ struct LLMPromptEditorView: View {
         return
           "Empty: translate into the selected language and apply enabled additional instructions."
       }
-      return
-        "{{target_language}} becomes the target language. Questions and commands are translated, not followed."
+      return "{{target_language}} becomes \(targetLanguage.title), set in General."
     }
     if dictatePrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
       return
         "Empty: apply only enabled additional instructions and vocabulary corrections. With neither, return the raw transcript."
     }
-    return "Questions and commands are polished, not answered. Your template stays unchanged."
+    return "Spoken questions and commands are polished, not answered."
   }
 
   private var vocabularyStatus: String {
-    if !vocabulary.collectsEdits {
-      return "Vocabulary is off; no words or vocabulary rules are sent."
-    }
-    if !llmAvailable { return "Vocabulary is paused until the LLM is enabled and configured." }
+    if !vocabulary.collectsEdits { return "Off. No words or rules are sent." }
     let count = vocabulary.processingTerms.count
     return count == 0
-      ? "No eligible words yet. Vocabulary rules are added when words are available."
-      : "Vocabulary: \(count) \(count == 1 ? "saved word" : "saved words") included automatically with built-in rules."
+      ? "No saved words yet. Rules are added once there are some."
+      : "\(count) \(count == 1 ? "saved word" : "saved words"), with rules for using their spellings."
   }
 
   private var preview: TextProcessingPrompt? {
@@ -122,12 +167,12 @@ private struct PromptDetailsView: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
-      Text(rulesOnly ? "Vocabulary Instructions" : "\(mode.title) Request Preview")
+      Text(rulesOnly ? "Vocabulary Rules" : "Full \(mode.title) Prompt")
         .font(.title2.weight(.semibold))
       Text(
         rulesOnly
-          ? "Built-in rules, added during LLM processing when vocabulary is enabled and eligible words are available."
-          : "Example transcript with your current template, enabled instructions, and eligible words. No request is sent; credentials are not shown."
+          ? "Built-in rules, added when vocabulary is on and there are saved words."
+          : "A sample sentence with your current prompt, enabled instructions and saved words. Nothing is sent, and credentials are not shown."
       )
       .font(.callout)
       .foregroundStyle(.secondary)

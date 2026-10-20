@@ -2,8 +2,6 @@ import SwiftUI
 
 struct AdditionalInstructionsView: View {
   @Binding var instructions: [AdditionalInstruction]
-  let mode: SessionMode
-  let llmAvailable: Bool
   @State private var editingID: String?
 
   var body: some View {
@@ -11,21 +9,23 @@ struct AdditionalInstructionsView: View {
       ForEach($instructions) { $instruction in
         VStack(alignment: .leading, spacing: 10) {
           HStack {
-            Toggle(isOn: $instruction.isEnabled) {
-              VStack(alignment: .leading, spacing: 3) {
-                Text(instruction.name.isEmpty ? "Custom instruction" : instruction.name)
-                if instruction.isModified {
-                  Text("Modified").font(.caption).foregroundStyle(.secondary)
-                }
+            VStack(alignment: .leading, spacing: 3) {
+              Text(instruction.title)
+              if let note = note(for: instruction) {
+                Text(note).font(.caption).foregroundStyle(.secondary)
               }
             }
-            .accessibilityLabel(instruction.name.isEmpty ? "Custom instruction" : instruction.name)
             Spacer(minLength: 12)
-            Button(editingID == instruction.id ? "Done" : "Edit…") {
+            Button(editingID == instruction.id ? "Done" : "Edit") {
               editingID = editingID == instruction.id ? nil : instruction.id
             }
             .accessibilityLabel(
-              "\(editingID == instruction.id ? "Finish editing" : "Edit") \(instruction.name)")
+              "\(editingID == instruction.id ? "Finish editing" : "Edit") \(instruction.title)"
+            )
+            Toggle(instruction.title, isOn: $instruction.isEnabled)
+              .labelsHidden()
+              .toggleStyle(.switch)
+              .controlSize(.mini)
           }
 
           if editingID == instruction.id {
@@ -45,9 +45,9 @@ struct AdditionalInstructionsView: View {
                 RoundedRectangle(cornerRadius: 6)
                   .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5)
               }
-              .accessibilityLabel("\(instruction.name) instructions")
+              .accessibilityLabel("\(instruction.title) instructions")
             HStack {
-              Text("Changes are saved automatically. Empty instructions are ignored.")
+              Text("Saved as you type.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
               Spacer()
@@ -67,21 +67,24 @@ struct AdditionalInstructionsView: View {
         .padding(.vertical, 2)
       }
 
-      Button("Add Custom Instruction…") {
+      Button {
         let instruction = AdditionalInstruction(name: "Custom instruction", prompt: "")
         instructions.append(instruction)
         editingID = instruction.id
+      } label: {
+        Label("Add Instruction", systemImage: "plus")
       }
+      .buttonStyle(.borderless)
     } header: {
-      Text("Additional \(mode.title) instructions")
+      Text("Additional instructions")
     } footer: {
-      Text(
-        llmAvailable
-          ? "Enabled instructions apply to \(mode.title) only, in the order shown, after its base prompt. Conflicting instructions may give inconsistent results."
-          : "Saved but inactive until the LLM is enabled and configured. \(mode.title) instructions are saved separately."
-      )
-      .foregroundStyle(.secondary)
-      .frame(maxWidth: .infinity, alignment: .leading)
+      Text("Added after the prompt, top to bottom. Dictate and Translate keep separate lists.")
+        .settingsFooter()
     }
+  }
+
+  private func note(for instruction: AdditionalInstruction) -> String? {
+    if instruction.defaultPrompt == nil { return "Custom" }
+    return instruction.isModified ? "Modified" : nil
   }
 }

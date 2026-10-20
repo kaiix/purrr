@@ -19,7 +19,7 @@ enum ModelListStatus: Equatable {
 }
 
 enum SettingsTab: Hashable {
-  case general, llm, vocabulary
+  case general, llm, prompts, vocabulary
 }
 
 @MainActor
