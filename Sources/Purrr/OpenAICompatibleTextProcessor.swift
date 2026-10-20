@@ -7,6 +7,12 @@ struct LLMConfiguration {
   let dictatePrompt: String
   let translatePrompt: String
   var vocabulary: [String] = []
+  var dictateInstructions: [AdditionalInstruction] = []
+  var translateInstructions: [AdditionalInstruction] = []
+
+  func activeInstructionPrompts(for mode: SessionMode) -> [String] {
+    (mode == .dictate ? dictateInstructions : translateInstructions).compactMap(\.effectivePrompt)
+  }
 }
 
 protocol TextProcessor {

@@ -1,0 +1,113 @@
+import Foundation
+import XCTest
+
+@testable import Purrr
+
+final class AdditionalInstructionTests: XCTestCase {
+  @MainActor
+  func testExistingDictateDataSurvivesAndTranslateEditsPersistSeparately() throws {
+    let suite = "AdditionalInstructionTests-\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let oldData = Data(
+      """
+      [{"id":"english-punctuation-and-spacing","name":"English punctuation and spacing","prompt":"My existing Dictate edit.","isEnabled":true},
+       {"id":"custom-one","name":"My custom item","prompt":"DICTATE_ONLY","isEnabled":true}]
+      """.utf8)
+    defaults.set(oldData, forKey: "llmDictateInstructions")
+    defaults.set("My Translate template", forKey: "llmTranslatePrompt")
+    let settings = AppSettings(defaults: defaults, apiKey: "")
+    let originalDictate = settings.dictateInstructions
+    XCTAssertEqual(originalDictate.map(\.prompt), ["My existing Dictate edit.", "DICTATE_ONLY"])
+    XCTAssertTrue(originalDictate.allSatisfy(\.isEnabled))
+    XCTAssertTrue(settings.translateInstructions.isEmpty)
+    settings.translateInstructions.append(
+      .init(
+        id: "custom-one", name: "Same ID, different mode", prompt: "TRANSLATE_ONLY", isEnabled: true
+      ))
+    let reloaded = AppSettings(defaults: defaults, apiKey: "")
+    XCTAssertEqual(reloaded.dictateInstructions, originalDictate)
+    XCTAssertEqual(reloaded.translateInstructions, settings.translateInstructions)
+    XCTAssertEqual(reloaded.translatePrompt, "My Translate template")
+    XCTAssertNil(reloaded.translateInstructions[0].defaultPrompt)
+    XCTAssertTrue(reloaded.translateInstructions[0].isEnabled)
+    reloaded.translateInstructions.removeAll { $0.id == "custom-one" }
+    let final = AppSettings(defaults: defaults, apiKey: "")
+    XCTAssertEqual(final.dictateInstructions, originalDictate)
+    XCTAssertTrue(final.translateInstructions.isEmpty)
+  }
+
+  @MainActor
+  func testRetiredTranslatePresetIsRemovedButEditsAndCustomInstructionsSurvive() throws {
+    let suite = "RetiredTranslatePresetTests-\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let custom = AdditionalInstruction(
+      id: "my-formatting", name: "English punctuation and spacing", prompt: "My own rule.",
+      isEnabled: true)
+    var legacy = AdditionalInstruction.legacyTranslatePunctuation
+    for enabled in [false, true] {
+      legacy.isEnabled = enabled
+      defaults.set(try JSONEncoder().encode([legacy, custom]), forKey: "llmTranslateInstructions")
+      let settings = AppSettings(defaults: defaults, apiKey: "")
+      XCTAssertEqual(settings.translateInstructions, [custom])
+      let persisted = try JSONDecoder().decode(
+        [AdditionalInstruction].self,
+        from: XCTUnwrap(defaults.data(forKey: "llmTranslateInstructions")))
+      XCTAssertEqual(persisted, [custom])
+    }
+    legacy.prompt = "Keep my edited rule."
+    defaults.set(try JSONEncoder().encode([legacy, custom]), forKey: "llmTranslateInstructions")
+    let settings = AppSettings(defaults: defaults, apiKey: "")
+    let retained = try XCTUnwrap(settings.translateInstructions.first)
+    XCTAssertNotEqual(retained.id, legacy.id)
+    XCTAssertEqual(retained.prompt, "Keep my edited rule.")
+    XCTAssertEqual(retained.name, legacy.name)
+    XCTAssertTrue(retained.isEnabled)
+    XCTAssertNil(retained.defaultPrompt)
+    XCTAssertEqual(settings.translateInstructions.last, custom)
+    XCTAssertEqual(
+      AppSettings(defaults: defaults, apiKey: "").translateInstructions,
+      settings.translateInstructions)
+    // Once converted to a custom item, even its old text must not trigger migration again.
+    settings.translateInstructions[0].prompt =
+      AdditionalInstruction.legacyTranslatePunctuation.prompt
+    XCTAssertEqual(
+      AppSettings(defaults: defaults, apiKey: "").translateInstructions,
+      settings.translateInstructions)
+  }
+
+  @MainActor
+  func testSettingsPreserveExistingBasePromptAndPersistIndependentInstructionEdits() throws {
+    let suite = "DictateInstructionTests-\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set("My existing template", forKey: "llmDictatePrompt")
+    let settings = AppSettings(defaults: defaults, apiKey: "")
+    XCTAssertEqual(settings.dictatePrompt, "My existing template")
+    XCTAssertTrue(settings.dictateInstructions.compactMap(\.effectivePrompt).isEmpty)
+    settings.dictateInstructions[0].prompt = "Use ASCII punctuation."
+    settings.dictateInstructions[0].isEnabled = true
+    XCTAssertTrue(settings.dictateInstructions[0].isModified)
+    settings.dictateInstructions.append(
+      .init(id: "custom-one", name: "Keep lists", prompt: "Keep list formatting.", isEnabled: true))
+    settings.dictateInstructions.append(
+      .init(id: "custom-two", name: "Disabled note", prompt: "Retain my edit."))
+    let saved = settings.dictateInstructions
+
+    let reloaded = AppSettings(defaults: defaults, apiKey: "")
+    XCTAssertEqual(reloaded.dictateInstructions, saved)
+    XCTAssertEqual(reloaded.dictatePrompt, "My existing template")
+    reloaded.dictateInstructions[0].isEnabled = false
+    XCTAssertEqual(reloaded.dictateInstructions[0].prompt, "Use ASCII punctuation.")
+    reloaded.dictateInstructions[0].prompt = try XCTUnwrap(
+      reloaded.dictateInstructions[0].defaultPrompt)
+    XCTAssertFalse(reloaded.dictateInstructions[0].isModified)
+    XCTAssertFalse(reloaded.dictateInstructions[0].isEnabled)
+    XCTAssertEqual(reloaded.dictateInstructions[1], saved[1])
+    reloaded.dictateInstructions.removeAll { $0.id == "custom-one" }
+    let final = AppSettings(defaults: defaults, apiKey: "")
+    XCTAssertEqual(final.dictateInstructions.map(\.id), [saved[0].id, "custom-two"])
+    XCTAssertEqual(final.dictateInstructions.last?.prompt, "Retain my edit.")
+  }
+}

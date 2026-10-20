@@ -392,6 +392,12 @@ final class VocabularySemanticReviewTests: XCTestCase {
         """)
     var configuration = baseConfiguration
     configuration.vocabulary = ["INDEPENDENT_PROCESSING_WORD"]
+    configuration.dictateInstructions = [
+      .init(name: "Private style", prompt: "DO_NOT_SEND_TO_REVIEW", isEnabled: true)
+    ]
+    configuration.translateInstructions = [
+      .init(name: "Private translation style", prompt: "PRIVATE_TRANSLATE_STYLE", isEnabled: true)
+    ]
     let proposal = candidate(before: "TypeList", after: "typeless")
     let decisions = try await processor.reviewVocabulary([proposal], configuration: configuration)
     XCTAssertEqual(decisions.first?.term, "typeless")
@@ -403,6 +409,9 @@ final class VocabularySemanticReviewTests: XCTestCase {
     let messages = try XCTUnwrap(body["messages"] as? [[String: String]])
     XCTAssertEqual(messages.map { $0["role"]! }, ["system", "user"])
     XCTAssertFalse(messages[0]["content"]!.contains("UNRELATED_CUSTOM_PROMPT"))
+    XCTAssertFalse(String(decoding: request.body, as: UTF8.self).contains("DO_NOT_SEND_TO_REVIEW"))
+    XCTAssertFalse(
+      String(decoding: request.body, as: UTF8.self).contains("PRIVATE_TRANSLATE_STYLE"))
     let payload = try XCTUnwrap(
       JSONSerialization.jsonObject(with: Data(messages[1]["content"]!.utf8)) as? [String: Any])
     let edits = try XCTUnwrap(payload["edits"] as? [[String: Any]])
@@ -420,6 +429,9 @@ final class VocabularySemanticReviewTests: XCTestCase {
     let (processor, baseConfiguration) = client(recorder: recorder, response: "Open auday.")
     var configuration = baseConfiguration
     configuration.vocabulary = ["auday", "typeless"]
+    configuration.dictateInstructions = [
+      .init(name: "Formatting", prompt: "ENABLED_FORMATTING", isEnabled: true)
+    ]
     _ = try await processor.dictate("Open the AllDay app.", configuration: configuration)
     let request = try XCTUnwrap(recorder.last)
     let body = try XCTUnwrap(JSONSerialization.jsonObject(with: request.body) as? [String: Any])
@@ -430,6 +442,33 @@ final class VocabularySemanticReviewTests: XCTestCase {
     XCTAssertEqual(payload["vocabulary"] as? [String], ["auday", "typeless"])
     XCTAssertEqual(messages.count, 2)
     XCTAssertTrue(messages[0]["content"]!.hasPrefix("UNRELATED_CUSTOM_PROMPT"))
+    XCTAssertTrue(messages[0]["content"]!.contains("ENABLED_FORMATTING"))
+  }
+
+  func testTranslateSendsOnlyItsInstructionsAndSourceInOneRequest() async throws {
+    let recorder = RequestRecorder()
+    let (processor, base) = client(recorder: recorder, response: "你好, 世界.")
+    var configuration = base
+    configuration.dictateInstructions = [
+      .init(name: "Dictate", prompt: "DICTATE_EXCLUDED", isEnabled: true)
+    ]
+    configuration.translateInstructions = [
+      .init(name: "Translate", prompt: "TRANSLATE_INCLUDED", isEnabled: true)
+    ]
+    _ = try await processor.translate(
+      "Hello, world.", targetLanguage: .simplifiedChinese, configuration: configuration)
+    let request = try XCTUnwrap(recorder.last)
+    let body = try XCTUnwrap(JSONSerialization.jsonObject(with: request.body) as? [String: Any])
+    let messages = try XCTUnwrap(body["messages"] as? [[String: String]])
+    XCTAssertEqual(messages.count, 2)
+    let system = try XCTUnwrap(messages.first?["content"])
+    XCTAssertTrue(system.contains("TRANSLATE_INCLUDED"))
+    XCTAssertFalse(system.contains("DICTATE_EXCLUDED"))
+    XCTAssertFalse(system.contains("UNRELATED_CUSTOM_PROMPT"))
+    let input = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(messages[1]["content"]!.utf8)) as? [String: String])
+    XCTAssertEqual(input["source_text"], "Hello, world.")
+    XCTAssertEqual(recorder.count, 1)
   }
 
   func testBlankPromptWithNoVocabularyReturnsRawTextWithoutARequest() async throws {
@@ -509,6 +548,8 @@ private final class RequestRecorder: @unchecked Sendable {
   }
   private let lock = NSLock()
   private var value: Recorded?
+  private var requestCount = 0
+  var count: Int { lock.withLock { requestCount } }
   var last: Recorded? { lock.withLock { value } }
 
   func record(_ request: URLRequest) {
@@ -526,7 +567,10 @@ private final class RequestRecorder: @unchecked Sendable {
     let recorded = Recorded(
       url: request.url!, authorization: request.value(forHTTPHeaderField: "Authorization"),
       body: body)
-    lock.withLock { value = recorded }
+    lock.withLock {
+      value = recorded
+      requestCount += 1
+    }
   }
 }
 

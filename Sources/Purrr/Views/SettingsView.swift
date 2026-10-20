@@ -255,6 +255,8 @@ struct SettingsView: View {
 
       LLMPromptEditorView(
         dictatePrompt: $settings.dictatePrompt, translatePrompt: $settings.translatePrompt,
+        dictateInstructions: $settings.dictateInstructions,
+        translateInstructions: $settings.translateInstructions,
         vocabulary: model.vocabulary, targetLanguage: settings.targetLanguage,
         llmAvailable: settings.llmEnabled && settings.isLLMConfigured)
     }

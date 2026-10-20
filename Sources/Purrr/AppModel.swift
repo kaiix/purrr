@@ -564,7 +564,10 @@ final class AppModel: ObservableObject {
       statusMessage =
         mode == .translate
         ? "Into \((activeTargetLanguage ?? settings.targetLanguage).title)"
-        : (configuration.dictatePrompt.isEmpty ? "Checking spellings" : "Polishing text")
+        : (configuration.dictatePrompt.isEmpty
+          ? (configuration.activeInstructionPrompts(for: .dictate).isEmpty
+            ? "Checking spellings" : "Applying instructions")
+          : "Polishing text")
       do {
         switch mode {
         case .dictate:
@@ -810,7 +813,9 @@ final class AppModel: ObservableObject {
       model: settings.model.trimmingCharacters(in: .whitespacesAndNewlines),
       dictatePrompt: settings.dictatePrompt.trimmingCharacters(in: .whitespacesAndNewlines),
       translatePrompt: settings.translatePrompt.trimmingCharacters(in: .whitespacesAndNewlines),
-      vocabulary: includeVocabulary && settings.llmEnabled ? vocabulary.processingTerms : []
+      vocabulary: includeVocabulary && settings.llmEnabled ? vocabulary.processingTerms : [],
+      dictateInstructions: settings.dictateInstructions,
+      translateInstructions: settings.translateInstructions
     )
   }
 }

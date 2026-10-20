@@ -8,6 +8,8 @@ final class AppSettings: ObservableObject {
     static let baseURL = "llmBaseURL"
     static let model = "llmModel"
     static let dictatePrompt = "llmDictatePrompt"
+    static let dictateInstructions = "llmDictateInstructions"
+    static let translateInstructions = "llmTranslateInstructions"
     static let translatePrompt = "llmTranslatePrompt"
     static let targetLanguage = "targetLanguage"
     static let dictateShortcut = "dictateShortcut"
@@ -57,6 +59,14 @@ final class AppSettings: ObservableObject {
     didSet { defaults.set(translatePrompt, forKey: Key.translatePrompt) }
   }
 
+  @Published var dictateInstructions: [AdditionalInstruction] {
+    didSet { save(dictateInstructions, key: Key.dictateInstructions) }
+  }
+
+  @Published var translateInstructions: [AdditionalInstruction] {
+    didSet { save(translateInstructions, key: Key.translateInstructions) }
+  }
+
   @Published var targetLanguage: TranslationLanguage {
     didSet { defaults.set(targetLanguage.rawValue, forKey: Key.targetLanguage) }
   }
@@ -69,14 +79,32 @@ final class AppSettings: ObservableObject {
     didSet { save(translateShortcut, key: Key.translateShortcut) }
   }
 
-  init(defaults: UserDefaults = .standard) {
+  init(defaults: UserDefaults = .standard, apiKey: String? = nil) {
     self.defaults = defaults
     llmEnabled = defaults.bool(forKey: Key.llmEnabled)
     baseURL = defaults.string(forKey: Key.baseURL) ?? "https://api.openai.com/v1"
-    apiKey = KeychainStore.string(for: Key.apiKey)
+    self.apiKey = apiKey ?? KeychainStore.string(for: Key.apiKey)
     model = defaults.string(forKey: Key.model) ?? ""
     dictatePrompt = defaults.string(forKey: Key.dictatePrompt) ?? Self.defaultDictatePrompt
     translatePrompt = defaults.string(forKey: Key.translatePrompt) ?? Self.defaultTranslatePrompt
+    dictateInstructions =
+      Self.load(
+        [AdditionalInstruction].self, key: Key.dictateInstructions, defaults: defaults
+      ) ?? [.englishPunctuation]
+    let savedTranslateInstructions =
+      Self.load(
+        [AdditionalInstruction].self, key: Key.translateInstructions, defaults: defaults
+      ) ?? []
+    let legacy = AdditionalInstruction.legacyTranslatePunctuation
+    translateInstructions = savedTranslateInstructions.compactMap { instruction in
+      guard instruction.id == legacy.id else { return instruction }
+      guard instruction.prompt != legacy.prompt || instruction.name != legacy.name else {
+        return nil
+      }
+      var custom = instruction
+      custom.id = UUID().uuidString
+      return custom
+    }
     targetLanguage =
       TranslationLanguage(
         rawValue: defaults.string(forKey: Key.targetLanguage) ?? ""
@@ -93,6 +121,9 @@ final class AppSettings: ObservableObject {
         key: Key.translateShortcut,
         defaults: defaults
       ) ?? .translateDefault
+    if translateInstructions != savedTranslateInstructions {
+      save(translateInstructions, key: Key.translateInstructions)
+    }
   }
 
   var isLLMConfigured: Bool {

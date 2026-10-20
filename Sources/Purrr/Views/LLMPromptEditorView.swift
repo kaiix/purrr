@@ -3,6 +3,8 @@ import SwiftUI
 struct LLMPromptEditorView: View {
   @Binding var dictatePrompt: String
   @Binding var translatePrompt: String
+  @Binding var dictateInstructions: [AdditionalInstruction]
+  @Binding var translateInstructions: [AdditionalInstruction]
   @ObservedObject var vocabulary: VocabularyStore
   let targetLanguage: TranslationLanguage
   let llmAvailable: Bool
@@ -11,45 +13,56 @@ struct LLMPromptEditorView: View {
   @State private var showsPreview = false
 
   var body: some View {
-    Section("Prompts") {
-      Picker("Prompt", selection: $mode) {
-        ForEach(SessionMode.allCases) { mode in Text(mode.title).tag(mode) }
-      }
-      .pickerStyle(.segmented)
-      .labelsHidden()
-
-      TextEditor(text: activePrompt)
-        .font(.system(size: 12.5))
-        .frame(minHeight: 132)
-        .scrollContentBackground(.hidden)
-        .padding(6)
-        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
-        .overlay {
-          RoundedRectangle(cornerRadius: 6)
-            .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5)
+    // Read the bound values here so sheets never capture an earlier instruction list.
+    let currentPreview = preview
+    Group {
+      Section("Prompts") {
+        Picker("Prompt", selection: $mode) {
+          ForEach(SessionMode.allCases) { mode in Text(mode.title).tag(mode) }
         }
-        .accessibilityLabel("\(mode.title) prompt template")
+        .pickerStyle(.segmented)
+        .labelsHidden()
 
-      VStack(alignment: .leading, spacing: 4) {
-        Text(promptHelp)
-        Text(vocabularyStatus)
-      }
-      .font(.caption)
-      .foregroundStyle(.secondary)
+        TextEditor(text: activePrompt)
+          .font(.system(size: 12.5))
+          .frame(minHeight: 132)
+          .scrollContentBackground(.hidden)
+          .padding(6)
+          .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+          .overlay {
+            RoundedRectangle(cornerRadius: 6)
+              .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5)
+          }
+          .accessibilityLabel("\(mode.title) prompt template")
 
-      HStack {
-        Button("Vocabulary Instructions…") { showsRules = true }
-        Spacer()
-        Button("Preview Request…") { showsPreview = true }
-        Button("Restore Default") { activePrompt.wrappedValue = defaultPrompt }
-          .disabled(activePrompt.wrappedValue == defaultPrompt)
+        VStack(alignment: .leading, spacing: 4) {
+          Text(promptHelp)
+          Text(vocabularyStatus)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+
+        HStack {
+          Button("Vocabulary Instructions…") { showsRules = true }
+          Spacer()
+          Button("Preview Request…") { showsPreview = true }
+          Button("Restore Default") { activePrompt.wrappedValue = defaultPrompt }
+            .disabled(activePrompt.wrappedValue == defaultPrompt)
+        }
       }
+      AdditionalInstructionsView(
+        instructions: mode == .dictate ? $dictateInstructions : $translateInstructions,
+        mode: mode, llmAvailable: llmAvailable
+      )
+      .id(mode)
     }
     .sheet(isPresented: $showsRules) {
-      PromptDetailsView(mode: mode, prompt: preview, rulesOnly: true, llmAvailable: llmAvailable)
+      PromptDetailsView(
+        mode: mode, prompt: currentPreview, rulesOnly: true, llmAvailable: llmAvailable)
     }
     .sheet(isPresented: $showsPreview) {
-      PromptDetailsView(mode: mode, prompt: preview, rulesOnly: false, llmAvailable: llmAvailable)
+      PromptDetailsView(
+        mode: mode, prompt: currentPreview, rulesOnly: false, llmAvailable: llmAvailable)
     }
   }
 
@@ -64,14 +77,15 @@ struct LLMPromptEditorView: View {
   private var promptHelp: String {
     if mode == .translate {
       if translatePrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-        return "Empty: translate into the selected language without extra style instructions."
+        return
+          "Empty: translate into the selected language and apply enabled additional instructions."
       }
       return
         "{{target_language}} becomes the target language. Questions and commands are translated, not followed."
     }
     if dictatePrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
       return
-        "Empty: correct vocabulary spellings only. Without vocabulary, return the raw transcript."
+        "Empty: apply only enabled additional instructions and vocabulary corrections. With neither, return the raw transcript."
     }
     return "Questions and commands are polished, not answered. Your template stays unchanged."
   }
@@ -91,7 +105,8 @@ struct LLMPromptEditorView: View {
     let configuration = LLMConfiguration(
       baseURL: "", apiKey: "", model: "",
       dictatePrompt: dictatePrompt, translatePrompt: translatePrompt,
-      vocabulary: llmAvailable ? vocabulary.processingTerms : [])
+      vocabulary: llmAvailable ? vocabulary.processingTerms : [],
+      dictateInstructions: dictateInstructions, translateInstructions: translateInstructions)
     return try? TextProcessingPrompt.make(
       mode: mode, transcript: "Please open the AllDay app on my Mac.",
       configuration: configuration, targetLanguage: targetLanguage)
@@ -112,7 +127,7 @@ private struct PromptDetailsView: View {
       Text(
         rulesOnly
           ? "Built-in rules, added during LLM processing when vocabulary is enabled and eligible words are available."
-          : "Example transcript with your current template and eligible words. No request is sent; credentials are not shown."
+          : "Example transcript with your current template, enabled instructions, and eligible words. No request is sent; credentials are not shown."
       )
       .font(.callout)
       .foregroundStyle(.secondary)

@@ -49,6 +49,7 @@ struct TextProcessingPrompt {
     targetLanguage: TranslationLanguage = .english
   ) throws -> Self {
     let terms = configuration.vocabulary
+    let additional = configuration.activeInstructionPrompts(for: mode)
     let template = (mode == .dictate ? configuration.dictatePrompt : configuration.translatePrompt)
       .trimmingCharacters(in: .whitespacesAndNewlines)
     let custom =
@@ -58,6 +59,10 @@ struct TextProcessingPrompt {
     let task: String
     if !custom.isEmpty {
       task = custom
+    } else if mode == .dictate && !additional.isEmpty {
+      task = """
+        Edit source_text only as requested by the additional instructions below and any supported vocabulary spelling corrections. Do not otherwise polish, remove fillers or repetitions, restructure, translate, or rewrite it. Preserve everything not affected by those requested transformations. If no change is required, return source_text verbatim.
+        """
     } else if mode == .dictate {
       task = """
         Correct only clearly supported vocabulary spellings in source_text. Do not polish, remove fillers or repetitions, restructure, translate, or otherwise rewrite it. Preserve all other characters exactly, including punctuation, spacing, and capitalization. If there is no supported vocabulary correction, return source_text verbatim.
@@ -66,12 +71,25 @@ struct TextProcessingPrompt {
       task = "Translate source_text into \(targetLanguage.title), preserving its meaning."
     }
     let vocabularyInstructions = terms.isEmpty ? nil : instructionsForVocabulary(mode: mode)
-    let instructions = [task, vocabularyInstructions, sourceTextContract].compactMap { $0 }
+    let additionalInstructions =
+      additional.isEmpty
+      ? nil
+      : "# Additional \(mode.title) instructions\n\n"
+        + (mode == .translate
+          ? "Apply these preferences to the final translation. They override only the corresponding style preferences in the base task; keep the requested target language and the source-text boundary.\n\n"
+          : "")
+        + additional.enumerated().map { "## Instruction \($0.offset + 1)\n\n\($0.element)" }
+        .joined(separator: "\n\n")
+    let instructions = [task, additionalInstructions, vocabularyInstructions, sourceTextContract]
+      .compactMap { $0 }
       .joined(separator: "\n\n")
-    let payload = try JSONEncoder().encode(
+    let encoder = JSONEncoder()
+    // Avoid exposing unnecessary JSON slash escapes that models may copy into literal paths.
+    encoder.outputFormatting = [.withoutEscapingSlashes]
+    let payload = try encoder.encode(
       Input(sourceText: transcript, vocabulary: terms.isEmpty ? nil : terms))
     return Self(
       systemInstructions: instructions, userPayload: String(decoding: payload, as: UTF8.self),
-      isPassthrough: mode == .dictate && custom.isEmpty && terms.isEmpty)
+      isPassthrough: mode == .dictate && custom.isEmpty && terms.isEmpty && additional.isEmpty)
   }
 }
