@@ -565,7 +565,7 @@ final class AppModel: ObservableObject {
         mode == .translate
         ? "Into \((activeTargetLanguage ?? settings.targetLanguage).title)"
         : (configuration.dictatePrompt.isEmpty
-          ? (configuration.activeInstructionPrompts(for: .dictate).isEmpty
+          ? (configuration.activeInstructions(for: .dictate).isEmpty
             ? "Checking spellings" : "Applying instructions")
           : "Polishing text")
       do {

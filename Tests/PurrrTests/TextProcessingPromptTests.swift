@@ -34,6 +34,9 @@ final class TextProcessingPromptTests: XCTestCase {
     }
     XCTAssertEqual(positions, positions.sorted())
     XCTAssertFalse(prompt.systemInstructions.contains("DISABLED_EDIT"))
+    XCTAssertTrue(prompt.systemInstructions.contains("## First\n\nFIRST_EDIT"))
+    XCTAssertTrue(prompt.systemInstructions.contains("## Second\n\nSECOND_EDIT"))
+    XCTAssertFalse(prompt.systemInstructions.contains("## Instruction"))
     let input = try XCTUnwrap(
       JSONSerialization.jsonObject(with: Data(prompt.userPayload.utf8)) as? [String: Any])
     XCTAssertEqual(Set(input.keys), ["source_text", "vocabulary"])

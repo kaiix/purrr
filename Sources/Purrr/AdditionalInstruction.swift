@@ -40,6 +40,13 @@ struct AdditionalInstruction: Codable, Equatable, Identifiable {
     defaultPrompt.map { prompt != $0 } ?? false
   }
 
+  // The name as shown in Settings and as the instruction's heading in the request.
+  var title: String {
+    let name = name.split(whereSeparator: \.isNewline).joined(separator: " ")
+      .trimmingCharacters(in: .whitespaces)
+    return name.isEmpty ? "Custom instruction" : name
+  }
+
   var effectivePrompt: String? {
     let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
     return isEnabled && !text.isEmpty ? text : nil

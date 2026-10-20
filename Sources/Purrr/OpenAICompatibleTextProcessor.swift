@@ -10,8 +10,10 @@ struct LLMConfiguration {
   var dictateInstructions: [AdditionalInstruction] = []
   var translateInstructions: [AdditionalInstruction] = []
 
-  func activeInstructionPrompts(for mode: SessionMode) -> [String] {
-    (mode == .dictate ? dictateInstructions : translateInstructions).compactMap(\.effectivePrompt)
+  func activeInstructions(for mode: SessionMode) -> [(title: String, prompt: String)] {
+    (mode == .dictate ? dictateInstructions : translateInstructions).compactMap { instruction in
+      instruction.effectivePrompt.map { (instruction.title, $0) }
+    }
   }
 }
 

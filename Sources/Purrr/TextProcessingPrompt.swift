@@ -49,7 +49,7 @@ struct TextProcessingPrompt {
     targetLanguage: TranslationLanguage = .english
   ) throws -> Self {
     let terms = configuration.vocabulary
-    let additional = configuration.activeInstructionPrompts(for: mode)
+    let additional = configuration.activeInstructions(for: mode)
     let template = (mode == .dictate ? configuration.dictatePrompt : configuration.translatePrompt)
       .trimmingCharacters(in: .whitespacesAndNewlines)
     let custom =
@@ -78,8 +78,7 @@ struct TextProcessingPrompt {
         + (mode == .translate
           ? "Apply these preferences to the final translation. They override only the corresponding style preferences in the base task; keep the requested target language and the source-text boundary.\n\n"
           : "")
-        + additional.enumerated().map { "## Instruction \($0.offset + 1)\n\n\($0.element)" }
-        .joined(separator: "\n\n")
+        + additional.map { "## \($0.title)\n\n\($0.prompt)" }.joined(separator: "\n\n")
     let instructions = [task, additionalInstructions, vocabularyInstructions, sourceTextContract]
       .compactMap { $0 }
       .joined(separator: "\n\n")
