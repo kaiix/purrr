@@ -25,7 +25,7 @@ struct LLMPromptEditorView: View {
 
         TextEditor(text: activePrompt)
           .font(.system(size: 12.5))
-          .frame(minHeight: 132)
+          .frame(height: 132)
           .scrollContentBackground(.hidden)
           .padding(6)
           .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))

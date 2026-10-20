@@ -35,7 +35,7 @@ struct SettingsView: View {
         )
       }
     }
-    .frame(width: 560, height: height)
+    .frame(width: 620, height: height)
     .onAppear(perform: refreshPermissions)
     .onReceive(
       NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
@@ -54,13 +54,15 @@ struct SettingsView: View {
     }
   }
 
-  // Each tab shows its whole content without scrolling; Vocabulary scrolls its list.
+  // Long settings scroll rather than extending the window beyond the current display.
   private var height: CGFloat {
-    switch model.settingsTab {
-    case .general: 496
-    case .llm: 800
-    case .vocabulary: 590
-    }
+    let preferred: CGFloat =
+      switch model.settingsTab {
+      case .general: 496
+      case .llm: 800
+      case .vocabulary: 590
+      }
+    return min(preferred, (NSScreen.main?.visibleFrame.height ?? 900) - 64)
   }
 
   private var general: some View {
@@ -261,6 +263,7 @@ struct SettingsView: View {
         llmAvailable: settings.llmEnabled && settings.isLLMConfigured)
     }
     .formStyle(.grouped)
+    .background(FormScrollIndicators())
     .task {
       guard settings.hasLLMCredentials, model.modelListStatus == .idle else { return }
       model.refreshLLMModels()
