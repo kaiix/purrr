@@ -20,14 +20,22 @@ enum AudioRecorderError: LocalizedError {
 
 final class AudioRecorder {
   private let engine = AVAudioEngine()
+  // Serializes engine changes, so a held recording can start without blocking keyboard events.
+  private let engineQueue = DispatchQueue(
+    label: "io.github.kaiix.purrr.audio-engine", qos: .userInteractive)
   private let recordingQueue = DispatchQueue(label: "io.github.kaiix.purrr.audio-recording")
   private var pcmData = Data()
+  private var isHoldingAudio = false
   private var startedAt: Date?
   private var converter: AVAudioConverter?
   private var targetFormat: AVAudioFormat?
 
   var onPCMChunk: ((Data) -> Void)?
   var onLevel: ((Double) -> Void)?
+
+  static var isPermitted: Bool {
+    AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+  }
 
   static func requestPermission() async -> Bool {
     switch AVCaptureDevice.authorizationStatus(for: .audio) {
@@ -41,7 +49,44 @@ final class AudioRecorder {
   }
 
   func start() throws {
-    guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
+    try engineQueue.sync { try startEngine(holdingAudio: false) }
+  }
+
+  /// Starts recording into memory only. Nothing reaches `onPCMChunk` or `onLevel` until
+  /// `releaseHeldAudio()`.
+  func startHoldingAudio() {
+    engineQueue.async {
+      // A failure surfaces in `releaseHeldAudio()`, once the recording is wanted.
+      try? self.startEngine(holdingAudio: true)
+    }
+  }
+
+  /// Delivers the held audio, then continues as a normal recording.
+  func releaseHeldAudio() throws {
+    try engineQueue.sync {
+      guard engine.isRunning else { throw AudioRecorderError.unavailable }
+      recordingQueue.sync {
+        isHoldingAudio = false
+        if !pcmData.isEmpty {
+          onPCMChunk?(pcmData)
+        }
+      }
+    }
+  }
+
+  func discardHeldAudio() {
+    engineQueue.async {
+      _ = self.stopEngine()
+      self.recordingQueue.sync { self.pcmData = Data() }
+    }
+  }
+
+  func stop() -> AudioRecording {
+    engineQueue.sync { stopEngine() }
+  }
+
+  private func startEngine(holdingAudio: Bool) throws {
+    guard Self.isPermitted else {
       throw AudioRecorderError.microphoneDenied
     }
 
@@ -62,7 +107,10 @@ final class AudioRecorder {
 
     self.converter = converter
     targetFormat = target
-    pcmData.removeAll(keepingCapacity: true)
+    recordingQueue.sync {
+      pcmData.removeAll(keepingCapacity: true)
+      isHoldingAudio = holdingAudio
+    }
     startedAt = Date()
 
     input.removeTap(onBus: 0)
@@ -79,7 +127,7 @@ final class AudioRecorder {
     }
   }
 
-  func stop() -> AudioRecording {
+  private func stopEngine() -> AudioRecording {
     if engine.isRunning {
       engine.stop()
     }
@@ -126,6 +174,7 @@ final class AudioRecorder {
     recordingQueue.async { [weak self] in
       guard let self else { return }
       self.pcmData.append(chunk)
+      guard !self.isHoldingAudio else { return }
       self.onPCMChunk?(chunk)
       self.onLevel?(level)
     }
