@@ -12,6 +12,7 @@ final class AppSettings: ObservableObject {
     static let translateInstructions = "llmTranslateInstructions"
     static let translatePrompt = "llmTranslatePrompt"
     static let targetLanguage = "targetLanguage"
+    static let microphone = "microphone"
     static let dictateBindings = "dictateBindings"
     static let translateBindings = "translateBindings"
     // Each mode had exactly one shortcut before it had a list of bindings.
@@ -74,6 +75,17 @@ final class AppSettings: ObservableObject {
     didSet { defaults.set(targetLanguage.rawValue, forKey: Key.targetLanguage) }
   }
 
+  /// Nil follows the system default.
+  @Published var microphone: Microphone? {
+    didSet {
+      if let microphone {
+        save(microphone, key: Key.microphone)
+      } else {
+        defaults.removeObject(forKey: Key.microphone)
+      }
+    }
+  }
+
   static let defaultDictateBindings: [KeyBinding] = [
     KeyBinding(trigger: .combination(.dictateDefault), behavior: .press),
     KeyBinding(trigger: .modifier(.function), behavior: .hold),
@@ -128,6 +140,7 @@ final class AppSettings: ObservableObject {
       TranslationLanguage(
         rawValue: defaults.string(forKey: Key.targetLanguage) ?? ""
       ) ?? .english
+    microphone = Self.load(Microphone.self, key: Key.microphone, defaults: defaults)
     dictateBindings =
       Self.loadBindings(
         key: Key.dictateBindings, legacyKey: Key.legacyDictateShortcut, defaults: defaults

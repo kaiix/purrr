@@ -4,7 +4,6 @@ import Foundation
 enum AudioRecorderError: LocalizedError {
   case microphoneDenied
   case unavailable
-  case conversionFailed
 
   var errorDescription: String? {
     switch self {
@@ -12,26 +11,31 @@ enum AudioRecorderError: LocalizedError {
       "Microphone access is required to record speech."
     case .unavailable:
       "The current microphone is unavailable."
-    case .conversionFailed:
-      "Purrr could not convert microphone audio to the speech format."
     }
   }
 }
 
-final class AudioRecorder {
-  private let engine = AVAudioEngine()
-  // Serializes engine changes, so a held recording can start without blocking keyboard events.
-  private let engineQueue = DispatchQueue(
-    label: "io.github.kaiix.purrr.audio-engine", qos: .userInteractive)
-  private let recordingQueue = DispatchQueue(label: "io.github.kaiix.purrr.audio-recording")
+/// Records 16 kHz, mono, signed 16-bit PCM.
+final class AudioRecorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
+  private static let bytesPerSecond = 32_000
+  private static let chunkSize = bytesPerSecond / 10
+
+  // Serializes session changes, so a held recording can start without blocking keyboard events.
+  private let sessionQueue = DispatchQueue(
+    label: "io.github.kaiix.purrr.audio-session", qos: .userInteractive)
+  private var session: AVCaptureSession?
+  private var device: AVCaptureDevice?
+
+  private let recordingQueue = DispatchQueue(
+    label: "io.github.kaiix.purrr.audio-recording", qos: .userInteractive)
   private var pcmData = Data()
+  private var deliveredCount = 0
   private var isHoldingAudio = false
-  private var startedAt: Date?
-  private var converter: AVAudioConverter?
-  private var targetFormat: AVAudioFormat?
 
   var onPCMChunk: ((Data) -> Void)?
   var onLevel: ((Double) -> Void)?
+  /// The microphone went away. The audio captured so far is still available from `stop()`.
+  var onInterruption: (() -> Void)?
 
   static var isPermitted: Bool {
     AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
@@ -48,155 +52,149 @@ final class AudioRecorder {
     }
   }
 
-  func start() throws {
-    try engineQueue.sync { try startEngine(holdingAudio: false) }
+  override init() {
+    super.init()
+    let center = NotificationCenter.default
+    center.addObserver(
+      self, selector: #selector(deviceWasDisconnected),
+      name: AVCaptureDevice.wasDisconnectedNotification, object: nil)
+    center.addObserver(
+      self, selector: #selector(sessionFailed),
+      name: AVCaptureSession.runtimeErrorNotification, object: nil)
+  }
+
+  /// The microphone being recorded, which is the system default if the chosen one is missing.
+  var activeMicrophone: Microphone? {
+    sessionQueue.sync { device.map(Microphone.init) }
+  }
+
+  func start(using microphone: Microphone?) throws {
+    try sessionQueue.sync { try startSession(using: microphone, holdingAudio: false) }
   }
 
   /// Starts recording into memory only. Nothing reaches `onPCMChunk` or `onLevel` until
   /// `releaseHeldAudio()`.
-  func startHoldingAudio() {
-    engineQueue.async {
+  func startHoldingAudio(using microphone: Microphone?) {
+    sessionQueue.async {
       // A failure surfaces in `releaseHeldAudio()`, once the recording is wanted.
-      try? self.startEngine(holdingAudio: true)
+      try? self.startSession(using: microphone, holdingAudio: true)
     }
   }
 
   /// Delivers the held audio, then continues as a normal recording.
   func releaseHeldAudio() throws {
-    try engineQueue.sync {
-      guard engine.isRunning else { throw AudioRecorderError.unavailable }
+    try sessionQueue.sync {
+      guard session?.isRunning == true, device?.isConnected == true else {
+        throw AudioRecorderError.unavailable
+      }
       recordingQueue.sync {
         isHoldingAudio = false
-        if !pcmData.isEmpty {
-          onPCMChunk?(pcmData)
-        }
+        deliverPendingAudio()
       }
     }
   }
 
   func discardHeldAudio() {
-    engineQueue.async {
-      _ = self.stopEngine()
+    sessionQueue.async {
+      self.stopSession()
       self.recordingQueue.sync { self.pcmData = Data() }
     }
   }
 
   func stop() -> AudioRecording {
-    engineQueue.sync { stopEngine() }
+    sessionQueue.sync {
+      stopSession()
+      return recordingQueue.sync {
+        if !isHoldingAudio { deliverPendingAudio() }
+        return AudioRecording(
+          pcmData: pcmData, duration: Double(pcmData.count) / Double(Self.bytesPerSecond))
+      }
+    }
   }
 
-  private func startEngine(holdingAudio: Bool) throws {
+  private func startSession(using microphone: Microphone?, holdingAudio: Bool) throws {
     guard Self.isPermitted else {
       throw AudioRecorderError.microphoneDenied
     }
-
-    let input = engine.inputNode
-    let inputFormat = input.outputFormat(forBus: 0)
-    guard inputFormat.sampleRate > 0,
-      inputFormat.channelCount > 0,
-      let target = AVAudioFormat(
-        commonFormat: .pcmFormatInt16,
-        sampleRate: 16_000,
-        channels: 1,
-        interleaved: true
-      ),
-      let converter = AVAudioConverter(from: inputFormat, to: target)
-    else {
-      throw AudioRecorderError.unavailable
-    }
-
-    self.converter = converter
-    targetFormat = target
+    stopSession()
     recordingQueue.sync {
-      pcmData.removeAll(keepingCapacity: true)
+      pcmData = Data()
+      deliveredCount = 0
       isHoldingAudio = holdingAudio
     }
-    startedAt = Date()
 
-    input.removeTap(onBus: 0)
-    input.installTap(onBus: 0, bufferSize: 1_024, format: inputFormat) { [weak self] buffer, _ in
-      self?.consume(buffer)
-    }
-
-    engine.prepare()
-    do {
-      try engine.start()
-    } catch {
-      input.removeTap(onBus: 0)
+    let session = AVCaptureSession()
+    let output = AVCaptureAudioDataOutput()
+    output.audioSettings = [
+      AVFormatIDKey: kAudioFormatLinearPCM,
+      AVSampleRateKey: 16_000,
+      AVNumberOfChannelsKey: 1,
+      AVLinearPCMBitDepthKey: 16,
+      AVLinearPCMIsFloatKey: false,
+      AVLinearPCMIsBigEndianKey: false,
+      AVLinearPCMIsNonInterleaved: false,
+    ]
+    output.setSampleBufferDelegate(self, queue: recordingQueue)
+    guard let device = Microphone.device(for: microphone),
+      let input = try? AVCaptureDeviceInput(device: device),
+      session.canAddInput(input), session.canAddOutput(output)
+    else {
       throw AudioRecorderError.unavailable
     }
+    session.addInput(input)
+    session.addOutput(output)
+    session.startRunning()
+    guard session.isRunning else { throw AudioRecorderError.unavailable }
+    self.session = session
+    self.device = device
   }
 
-  private func stopEngine() -> AudioRecording {
-    if engine.isRunning {
-      engine.stop()
-    }
-    engine.inputNode.removeTap(onBus: 0)
-    let duration = startedAt.map { Date().timeIntervalSince($0) } ?? 0
-    startedAt = nil
-    let data = recordingQueue.sync { pcmData }
-    converter = nil
-    targetFormat = nil
-    return AudioRecording(pcmData: data, duration: duration)
+  private func stopSession() {
+    session?.stopRunning()
+    session = nil
+    device = nil
   }
 
-  private func consume(_ inputBuffer: AVAudioPCMBuffer) {
-    guard let converter, let targetFormat else { return }
-    let ratio = targetFormat.sampleRate / inputBuffer.format.sampleRate
-    let capacity = AVAudioFrameCount((Double(inputBuffer.frameLength) * ratio).rounded(.up) + 8)
-    guard let outputBuffer = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: capacity)
-    else {
-      return
-    }
-
-    var supplied = false
-    var conversionError: NSError?
-    let status = converter.convert(to: outputBuffer, error: &conversionError) { _, inputStatus in
-      if supplied {
-        inputStatus.pointee = .noDataNow
-        return nil
-      }
-      supplied = true
-      inputStatus.pointee = .haveData
-      return inputBuffer
-    }
-    guard status != .error,
-      conversionError == nil,
-      outputBuffer.frameLength > 0,
-      let pointer = outputBuffer.int16ChannelData?[0]
-    else {
-      return
-    }
-
-    let byteCount = Int(outputBuffer.frameLength) * MemoryLayout<Int16>.size
-    let chunk = Data(bytes: pointer, count: byteCount)
-    let level = Self.level(from: inputBuffer)
-    recordingQueue.async { [weak self] in
-      guard let self else { return }
-      self.pcmData.append(chunk)
-      guard !self.isHoldingAudio else { return }
-      self.onPCMChunk?(chunk)
-      self.onLevel?(level)
+  func captureOutput(
+    _ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
+    from connection: AVCaptureConnection
+  ) {
+    guard let samples = try? sampleBuffer.dataBuffer?.dataBytes() else { return }
+    pcmData.append(samples)
+    if !isHoldingAudio, pcmData.count - deliveredCount >= Self.chunkSize {
+      deliverPendingAudio()
     }
   }
 
-  private static func level(from buffer: AVAudioPCMBuffer) -> Double {
-    guard let channels = buffer.floatChannelData,
-      buffer.frameLength > 0
-    else {
-      return 0
+  private func deliverPendingAudio() {
+    guard deliveredCount < pcmData.count else { return }
+    let chunk = Data(pcmData[deliveredCount...])
+    deliveredCount = pcmData.count
+    onPCMChunk?(chunk)
+    onLevel?(Self.level(of: chunk.suffix(Self.chunkSize)))
+  }
+
+  @objc private func deviceWasDisconnected(_ notification: Notification) {
+    guard let lost = notification.object as? AVCaptureDevice else { return }
+    sessionQueue.async {
+      if lost.uniqueID == self.device?.uniqueID { self.onInterruption?() }
     }
-    let samples = channels[0]
-    let count = Int(buffer.frameLength)
-    let stride = max(1, count / 128)
-    var squareSum: Float = 0
-    var sampleCount = 0
-    for index in Swift.stride(from: 0, to: count, by: stride) {
-      let value = samples[index]
-      squareSum += value * value
-      sampleCount += 1
+  }
+
+  @objc private func sessionFailed(_ notification: Notification) {
+    guard let failed = notification.object as? AVCaptureSession else { return }
+    sessionQueue.async {
+      if failed === self.session { self.onInterruption?() }
     }
-    let rms = sqrt(squareSum / Float(max(sampleCount, 1)))
-    return min(1, max(0, Double(rms) * 5))
+  }
+
+  static func level(of pcm: Data) -> Double {
+    let samples = pcm.withUnsafeBytes { Array($0.bindMemory(to: Int16.self)) }
+    guard !samples.isEmpty else { return 0 }
+    let squareSum = samples.reduce(0.0) { sum, sample in
+      let value = Double(sample) / 32_768
+      return sum + value * value
+    }
+    return min(1, (squareSum / Double(samples.count)).squareRoot() * 5)
   }
 }

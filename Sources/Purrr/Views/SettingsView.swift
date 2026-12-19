@@ -9,6 +9,8 @@ struct SettingsView: View {
   @StateObject private var keyRecorder = KeyBindingRecorder()
   @State private var microphoneStatus = AVCaptureDevice.authorizationStatus(for: .audio)
   @State private var accessibilityGranted = false
+  @State private var microphones: [Microphone] = []
+  @State private var systemDefaultMicrophone: Microphone?
 
   var body: some View {
     VStack(spacing: 0) {
@@ -67,7 +69,7 @@ struct SettingsView: View {
   private var height: CGFloat {
     let preferred: CGFloat =
       switch model.settingsTab {
-      case .general: 496
+      case .general: 572
       case .llm: 470
       case .prompts: 690
       case .vocabulary: 590
@@ -118,6 +120,10 @@ struct SettingsView: View {
         }
       }
 
+      Section("Audio") {
+        microphonePicker
+      }
+
       Section("Permissions") {
         permissionRow(
           title: "Microphone",
@@ -156,6 +162,35 @@ struct SettingsView: View {
       }
     }
     .onDisappear { keyRecorder.stop() }
+  }
+
+  private var microphonePicker: some View {
+    let missing = settings.microphone.flatMap { choice in
+      microphones.contains { $0.id == choice.id } ? nil : choice
+    }
+    let defaultName = systemDefaultMicrophone?.name
+    return Picker(
+      selection: Binding(
+        get: { settings.microphone?.id },
+        set: { id in
+          guard id != settings.microphone?.id else { return }
+          settings.microphone = microphones.first { $0.id == id }
+        })
+    ) {
+      Text(defaultName.map { "System Default (\($0))" } ?? "System Default").tag(String?.none)
+      Divider()
+      ForEach(microphones) { microphone in
+        Text(microphone.name).tag(Optional(microphone.id))
+      }
+      if let missing {
+        Text(missing.name).tag(Optional(missing.id))
+      }
+    } label: {
+      Text("Microphone")
+      if missing != nil {
+        Text("Not connected. Using \(defaultName ?? "the system default") for now.")
+      }
+    }
   }
 
   private var functionKeyHasSystemAction: Bool {
@@ -390,6 +425,8 @@ struct SettingsView: View {
     let hadAccessibilityPermission = accessibilityGranted
     microphoneStatus = AVCaptureDevice.authorizationStatus(for: .audio)
     accessibilityGranted = AXIsProcessTrusted()
+    microphones = Microphone.connected
+    systemDefaultMicrophone = Microphone.systemDefault
     if !hadAccessibilityPermission && accessibilityGranted {
       model.refreshGlobalShortcuts()
     }

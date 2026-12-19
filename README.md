@@ -56,6 +56,8 @@ Scripts/package_app.sh
 
 Both shortcuts are customizable in Settings, and each mode can have up to three. A key can be a combination, a function key, or a single modifier such as Right Option, and each one is set either to press to start and finish, or to hold while you speak. Press `Escape` to cancel recording. Recordings are limited to nine minutes.
 
+Purrr records from the system default microphone. To use a different one without changing macOS, choose it under **Audio** in Settings.
+
 LLM processing is off by default. With it off, Dictate returns the original transcript and Translate is unavailable.
 
 ## Limitations and Privacy
