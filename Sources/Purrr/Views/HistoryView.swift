@@ -109,7 +109,10 @@ struct HistoryView: View {
     ContentUnavailableView {
       Label("No history", systemImage: "waveform")
     } description: {
-      Text("Press \(model.settings.dictateShortcut.displayName) in any text field to dictate.")
+      if let binding = model.settings.dictateBindings.first {
+        Text(
+          "\(binding.behavior.title) \(binding.trigger.displayName) in any text field to dictate.")
+      }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
   }

@@ -1,3 +1,4 @@
+import AppKit
 import ApplicationServices
 import Carbon
 import Foundation
@@ -38,6 +39,7 @@ private func purrrEventTapHandler(
 
   if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
     monitor.enableEventTap()
+    monitor.endPressIfKeyIsUp()
     return Unmanaged.passUnretained(event)
   }
 
@@ -47,7 +49,15 @@ private func purrrEventTapHandler(
 }
 
 final class GlobalShortcutMonitor {
-  var onTrigger: ((SessionMode, TimeInterval) -> Void)?
+  struct KeyEvent {
+    let kind: KeyPressDetector.Event.Kind
+    let binding: KeyBinding
+    let mode: SessionMode
+    let time: TimeInterval
+  }
+
+  /// Delivered on the main queue.
+  var onKey: ((KeyEvent) -> Void)?
   var onRegistrationChange: ((String?) -> Void)?
   var onKeyDown: ((SubmissionKeyEvent) -> Void)?
   var onPointerDown: ((CGPoint) -> Void)?
@@ -57,8 +67,17 @@ final class GlobalShortcutMonitor {
   private var hotKeys: [EventHotKeyRef] = []
   private var eventTap: CFMachPort?
   private var eventTapSource: CFRunLoopSource?
-  private var shortcuts: [(shortcut: AppShortcut, mode: SessionMode)] = []
+  private var bindings: [(binding: KeyBinding, mode: SessionMode)] = []
   private var consumedKeyCodes: Set<UInt32> = []
+  private var detector = KeyPressDetector(triggers: [])
+  private var holdConfirmation: DispatchWorkItem?
+
+  /// Lets every key through while a new binding is being recorded.
+  var isSuspended = false {
+    didSet {
+      if isSuspended { report(detector.abort()) }
+    }
+  }
 
   init() {
     var eventType = EventTypeSpec(
@@ -82,22 +101,28 @@ final class GlobalShortcutMonitor {
     }
   }
 
-  func register(dictate: AppShortcut, translate: AppShortcut) {
+  func register(dictate: [KeyBinding], translate: [KeyBinding]) {
     unregisterAll()
-    shortcuts = [(dictate, .dictate), (translate, .translate)]
+    bindings = dictate.map { ($0, .dictate) } + translate.map { ($0, .translate) }
+    detector = KeyPressDetector(triggers: bindings.map(\.binding.trigger))
 
     if installEventTap() {
       onRegistrationChange?(nil)
       return
     }
 
-    let failed = [
-      registerCarbonHotKey(dictate, id: 1) ? nil : dictate.displayName,
-      registerCarbonHotKey(translate, id: 2) ? nil : translate.displayName,
-    ].compactMap { $0 }
+    let failed = bindings.enumerated().compactMap { index, entry -> String? in
+      guard let shortcut = entry.binding.trigger.shortcut else { return nil }
+      return registerCarbonHotKey(shortcut, id: UInt32(index)) ? nil : shortcut.displayName
+    }
 
     if failed.isEmpty {
-      onRegistrationChange?(nil)
+      // Carbon hot keys report neither a lone modifier nor a release.
+      let needsEventTap = bindings.contains {
+        $0.binding.trigger.modifier != nil || $0.binding.behavior == .hold
+      }
+      onRegistrationChange?(
+        needsEventTap ? "Allow Accessibility to hold keys or use a modifier on its own." : nil)
     } else {
       onRegistrationChange?(
         "Couldn’t reserve \(failed.joined(separator: " and ")). Allow Accessibility or choose another shortcut."
@@ -106,42 +131,47 @@ final class GlobalShortcutMonitor {
   }
 
   fileprivate func handleCarbonHotKey(_ identifier: UInt32, triggeredAt: TimeInterval) {
-    switch identifier {
-    case 1: onTrigger?(.dictate, triggeredAt)
-    case 2: onTrigger?(.translate, triggeredAt)
-    default: break
-    }
+    guard !isSuspended, bindings.indices.contains(Int(identifier)) else { return }
+    var (binding, mode) = bindings[Int(identifier)]
+    binding.behavior = .press
+    onKey?(KeyEvent(kind: .pressed, binding: binding, mode: mode, time: triggeredAt))
   }
 
   fileprivate func consume(type: CGEventType, event: CGEvent) -> Bool {
+    guard !isSuspended else { return false }
     if type == .leftMouseDown {
+      report(detector.otherInput())
       onPointerDown?(event.location)
       return false
     }
 
     let keyCode = UInt32(event.getIntegerValueField(.keyboardEventKeycode))
 
-    if type == .keyUp, consumedKeyCodes.remove(keyCode) != nil {
-      return true
+    if type == .flagsChanged {
+      report(detector.modifiersChanged(keyCode: keyCode, flags: event.flags))
+      return false
     }
-
+    if type == .keyUp {
+      report(detector.keyUp(keyCode: keyCode))
+      return consumedKeyCodes.remove(keyCode) != nil
+    }
     guard type == .keyDown else { return false }
 
-    if let mode = shortcuts.first(where: { matches(event, shortcut: $0.shortcut) })?.mode {
+    let modifiers = ShortcutModifiers(
+      eventFlags: NSEvent.ModifierFlags(rawValue: UInt(event.flags.rawValue)))
+    let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
+    let (isMatch, events) = detector.keyDown(
+      keyCode: keyCode, modifiers: modifiers, isRepeat: isRepeat)
+    report(events)
+    if isMatch {
       consumedKeyCodes.insert(keyCode)
-      if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
-        let triggeredAt = ProcessInfo.processInfo.systemUptime
-        DispatchQueue.main.async { [weak self] in
-          self?.onTrigger?(mode, triggeredAt)
-        }
-      }
       return true
     }
 
     let submissionEvent = SubmissionKeyEvent(
       keyCode: keyCode,
       flags: event.flags,
-      isRepeat: event.getIntegerValueField(.keyboardEventAutorepeat) != 0
+      isRepeat: isRepeat
     )
     if SubmissionObservationLogic.shouldRefreshAfterKey(submissionEvent) {
       onKeyDown?(submissionEvent)
@@ -154,13 +184,51 @@ final class GlobalShortcutMonitor {
     CGEvent.tapEnable(tap: eventTap, enable: true)
   }
 
+  /// The release may have been missed while the event tap was disabled.
+  fileprivate func endPressIfKeyIsUp() {
+    guard let trigger = detector.activeTrigger else { return }
+    let isDown =
+      switch trigger {
+      case .combination(let shortcut):
+        CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(shortcut.keyCode))
+      case .modifier(let key):
+        CGEventSource.flagsState(.combinedSessionState).contains(key.flag)
+      }
+    if !isDown { report(detector.abort()) }
+  }
+
+  private func report(_ events: [KeyPressDetector.Event]) {
+    let time = ProcessInfo.processInfo.systemUptime
+    for event in events {
+      holdConfirmation?.cancel()
+      holdConfirmation = nil
+      if event.kind == .pressed {
+        let confirmation = DispatchWorkItem { [weak self] in
+          guard let self else { return }
+          self.report(self.detector.confirmHold())
+        }
+        holdConfirmation = confirmation
+        DispatchQueue.main.asyncAfter(
+          deadline: .now() + KeyPressDetector.holdDelay, execute: confirmation)
+      }
+      guard let (binding, mode) = bindings.first(where: { $0.binding.trigger == event.trigger })
+      else { continue }
+      DispatchQueue.main.async { [weak self] in
+        self?.onKey?(KeyEvent(kind: event.kind, binding: binding, mode: mode, time: time))
+      }
+    }
+  }
+
   private func installEventTap() -> Bool {
     guard AXIsProcessTrusted() else { return false }
 
-    let eventMask =
+    var eventMask =
       (CGEventMask(1) << CGEventType.keyDown.rawValue)
       | (CGEventMask(1) << CGEventType.keyUp.rawValue)
       | (CGEventMask(1) << CGEventType.leftMouseDown.rawValue)
+    if bindings.contains(where: { $0.binding.trigger.modifier != nil }) {
+      eventMask |= CGEventMask(1) << CGEventType.flagsChanged.rawValue
+    }
     guard
       let tap = CGEvent.tapCreate(
         tap: .cghidEventTap,
@@ -204,6 +272,7 @@ final class GlobalShortcutMonitor {
     }
     hotKeys.removeAll()
     consumedKeyCodes.removeAll()
+    report(detector.abort())
 
     if let eventTapSource {
       CFRunLoopRemoveSource(CFRunLoopGetMain(), eventTapSource, .commonModes)
@@ -213,25 +282,6 @@ final class GlobalShortcutMonitor {
     }
     eventTapSource = nil
     eventTap = nil
-  }
-
-  private func matches(_ event: CGEvent, shortcut: AppShortcut) -> Bool {
-    guard UInt32(event.getIntegerValueField(.keyboardEventKeycode)) == shortcut.keyCode else {
-      return false
-    }
-    let relevantFlags = event.flags.intersection([
-      .maskCommand, .maskControl, .maskAlternate, .maskShift,
-    ])
-    return relevantFlags == cgEventFlags(shortcut.modifiers)
-  }
-
-  private func cgEventFlags(_ modifiers: ShortcutModifiers) -> CGEventFlags {
-    var value: CGEventFlags = []
-    if modifiers.contains(.command) { value.insert(.maskCommand) }
-    if modifiers.contains(.control) { value.insert(.maskControl) }
-    if modifiers.contains(.option) { value.insert(.maskAlternate) }
-    if modifiers.contains(.shift) { value.insert(.maskShift) }
-    return value
   }
 
   private func carbonModifiers(_ modifiers: ShortcutModifiers) -> UInt32 {

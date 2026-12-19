@@ -58,6 +58,9 @@ final class AppModel: ObservableObject {
   private var destinationRecoveryTask: Task<Void, Never>?
   private var activeTargetLanguage: TranslationLanguage?
   private var isStartingSession = false
+  private var isKeyDown = false
+  private var isHoldSession = false
+  private var isHoldingAudio = false
   private var currentSessionID: UInt64 = 0
   private var pendingRecording: AudioRecording?
   private var pendingTranscript: String?
@@ -105,9 +108,9 @@ final class AppModel: ObservableObject {
       }
       .store(in: &cancellables)
 
-    shortcuts.onTrigger = { [weak self] mode, triggeredAt in
-      Task { @MainActor in
-        self?.toggle(mode, triggeredAt: triggeredAt)
+    shortcuts.onKey = { [weak self] event in
+      MainActor.assumeIsolated {
+        self?.handleKey(event)
       }
     }
     shortcuts.onRegistrationChange = { [weak self] message in
@@ -149,8 +152,8 @@ final class AppModel: ObservableObject {
       }
     }
 
-    settings.$dictateShortcut
-      .combineLatest(settings.$translateShortcut)
+    settings.$dictateBindings
+      .combineLatest(settings.$translateBindings)
       .sink { [weak self] dictate, translate in
         guard let self else { return }
         self.shortcutWarning = nil
@@ -263,12 +266,70 @@ final class AppModel: ObservableObject {
       stopRecording()
       return
     }
-    guard phase == .idle, !isStartingSession else { return }
+    startSession(mode, isHold: false, triggeredAt: triggeredAt)
+  }
+
+  private func startSession(_ mode: SessionMode, isHold: Bool, triggeredAt: TimeInterval) {
+    guard phase == .idle, !isStartingSession else {
+      discardHeldAudio()
+      return
+    }
     isStartingSession = true
+    isHoldSession = isHold
     Task {
       defer { isStartingSession = false }
+      // The key is usually up again once a permission prompt is answered, so don't start then.
+      if isHold, !AudioRecorder.isPermitted {
+        isHoldSession = false
+        if await !AudioRecorder.requestPermission() {
+          showMicrophoneBlocked()
+        }
+        return
+      }
       await begin(mode, triggeredAt: triggeredAt)
+      // Still held only if the session could not start.
+      discardHeldAudio()
+      finishHoldSessionIfReleased()
     }
+  }
+
+  /// Audio recorded before a key press is understood stays in memory, so a key combination that
+  /// merely contains a bound modifier never sends or saves any.
+  private func handleKey(_ event: GlobalShortcutMonitor.KeyEvent) {
+    switch event.kind {
+    case .pressed, .held: isKeyDown = true
+    case .tapped, .interrupted, .released: isKeyDown = false
+    }
+    let isRecordingMode = phase == .recording && activeMode == event.mode && !isHoldSession
+    switch KeyAction(for: event.kind, binding: event.binding, isRecording: isRecordingMode) {
+    case .none:
+      break
+    case .prepare:
+      guard phase == .idle, !isStartingSession, AudioRecorder.isPermitted else { return }
+      isHoldingAudio = true
+      audioRecorder.startHoldingAudio()
+    case .discard:
+      discardHeldAudio()
+    case .start:
+      startSession(event.mode, isHold: false, triggeredAt: event.time)
+    case .startHold:
+      startSession(event.mode, isHold: true, triggeredAt: event.time)
+    case .finish:
+      stopRecording()
+    case .finishHold:
+      finishHoldSessionIfReleased()
+    }
+  }
+
+  private func finishHoldSessionIfReleased() {
+    guard isHoldSession, !isKeyDown else { return }
+    stopRecording()
+  }
+
+  private func discardHeldAudio() {
+    guard isHoldingAudio else { return }
+    isHoldingAudio = false
+    audioRecorder.discardHeldAudio()
   }
 
   func cancelRecording() {
@@ -455,9 +516,13 @@ final class AppModel: ObservableObject {
 
   func refreshGlobalShortcuts() {
     shortcuts.register(
-      dictate: settings.dictateShortcut,
-      translate: settings.translateShortcut
+      dictate: settings.dictateBindings,
+      translate: settings.translateBindings
     )
+  }
+
+  func setShortcutsSuspended(_ suspended: Bool) {
+    shortcuts.isSuspended = suspended
   }
 
   private func begin(_ mode: SessionMode, triggeredAt: TimeInterval) async {
@@ -474,8 +539,7 @@ final class AppModel: ObservableObject {
     let requestedDestination = delivery.captureDestination()
     let capturedAt = ProcessInfo.processInfo.systemUptime
     guard await AudioRecorder.requestPermission() else {
-      showTransientFailure(
-        "Allow microphone access in System Settings.", title: "Mic blocked", action: .general)
+      showMicrophoneBlocked()
       return
     }
     let permittedAt = ProcessInfo.processInfo.systemUptime
@@ -495,7 +559,12 @@ final class AppModel: ObservableObject {
     do {
       try speechEngine.start(sessionID: currentSessionID)
       speechStartedAt = ProcessInfo.processInfo.systemUptime
-      try audioRecorder.start()
+      if isHoldingAudio {
+        try audioRecorder.releaseHeldAudio()
+        isHoldingAudio = false
+      } else {
+        try audioRecorder.start()
+      }
       audioStartedAt = ProcessInfo.processInfo.systemUptime
     } catch {
       speechEngine.cancel()
@@ -744,6 +813,11 @@ final class AppModel: ObservableObject {
     stage == .languageModel ? "LLM failed" : "Failed"
   }
 
+  private func showMicrophoneBlocked() {
+    showTransientFailure(
+      "Allow microphone access in System Settings.", title: "Mic blocked", action: .general)
+  }
+
   private func showTransientFailure(
     _ message: String, title: String = "Failed", action: SettingsTab? = nil
   ) {
@@ -779,6 +853,7 @@ final class AppModel: ObservableObject {
     pendingRetryID = nil
     failureAction = nil
     isStripHovered = false
+    isHoldSession = false
     destinationRecoveryTask?.cancel()
     destinationRecoveryTask = nil
     destination = nil
