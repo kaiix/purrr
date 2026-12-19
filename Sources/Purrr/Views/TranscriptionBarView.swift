@@ -82,7 +82,7 @@ struct TranscriptionBarView: View {
     }
     .padding(.horizontal, 8)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(stripBackground)
+    .background(CharcoalCapsule())
     .accessibilityElement(children: .contain)
     .accessibilityLabel(accessibilitySummary)
   }
@@ -104,7 +104,7 @@ struct TranscriptionBarView: View {
     }
     .padding(.horizontal, 8)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(stripBackground)
+    .background(CharcoalCapsule())
     .accessibilityElement(children: .contain)
     .accessibilityLabel(accessibilitySummary)
   }
@@ -146,7 +146,7 @@ struct TranscriptionBarView: View {
     }
     .padding(.horizontal, 8)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(stripBackground)
+    .background(CharcoalCapsule())
     .contentShape(Capsule(style: .circular))
     .accessibilityElement(children: .combine)
     .accessibilityLabel(accessibilitySummary)
@@ -161,15 +161,6 @@ struct TranscriptionBarView: View {
       .frame(maxWidth: .infinity)
       .padding(.leading, 6)
       .padding(.trailing, 2)
-  }
-
-  private var stripBackground: some View {
-    Capsule(style: .circular)
-      .fill(Color(red: 0.035, green: 0.035, blue: 0.04).opacity(0.98))
-      .overlay {
-        Capsule(style: .circular)
-          .strokeBorder(Color.white.opacity(0.24), lineWidth: 0.75)
-      }
   }
 
   private var primaryText: String {
@@ -221,6 +212,17 @@ struct TranscriptionBarView: View {
     default:
       "Purrr \(primaryText)"
     }
+  }
+}
+
+struct CharcoalCapsule: View {
+  var body: some View {
+    Capsule(style: .circular)
+      .fill(Color(red: 0.035, green: 0.035, blue: 0.04).opacity(0.98))
+      .overlay {
+        Capsule(style: .circular)
+          .strokeBorder(Color.white.opacity(0.24), lineWidth: 0.75)
+      }
   }
 }
 

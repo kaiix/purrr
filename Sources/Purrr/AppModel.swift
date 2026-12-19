@@ -54,6 +54,8 @@ final class AppModel: ObservableObject {
   private let delivery = TextDeliveryService()
   private let submittedTextObserver = SubmittedTextObserver()
   private let windows = AppWindowCoordinator()
+  private let microphoneNotice = MicrophoneNoticeController()
+  private var microphoneFallback = MicrophoneFallback()
   private var destination: CapturedDestination?
   private var destinationRecoveryTask: Task<Void, Never>?
   private var activeTargetLanguage: TranslationLanguage?
@@ -149,6 +151,18 @@ final class AppModel: ObservableObject {
     audioRecorder.onLevel = { [weak self] level in
       DispatchQueue.main.async {
         self?.audioLevel = level
+      }
+    }
+    NotificationCenter.default.publisher(for: AVCaptureDevice.wasConnectedNotification)
+      .compactMap { ($0.object as? AVCaptureDevice)?.uniqueID }
+      .receive(on: DispatchQueue.main)
+      .sink { [weak self] id in
+        self?.microphoneFallback.microphoneConnected(id: id)
+      }
+      .store(in: &cancellables)
+    audioRecorder.onInterruption = { [weak self] in
+      DispatchQueue.main.async {
+        self?.stopRecording()
       }
     }
 
@@ -307,7 +321,7 @@ final class AppModel: ObservableObject {
     case .prepare:
       guard phase == .idle, !isStartingSession, AudioRecorder.isPermitted else { return }
       isHoldingAudio = true
-      audioRecorder.startHoldingAudio()
+      audioRecorder.startHoldingAudio(using: settings.microphone)
     case .discard:
       discardHeldAudio()
     case .start:
@@ -563,7 +577,7 @@ final class AppModel: ObservableObject {
         try audioRecorder.releaseHeldAudio()
         isHoldingAudio = false
       } else {
-        try audioRecorder.start()
+        try audioRecorder.start(using: settings.microphone)
       }
       audioStartedAt = ProcessInfo.processInfo.systemUptime
     } catch {
@@ -582,6 +596,11 @@ final class AppModel: ObservableObject {
     let panelPreparedAt = ProcessInfo.processInfo.systemUptime
     panel.show()
     let presentedAt = ProcessInfo.processInfo.systemUptime
+    if let message = microphoneFallback.message(
+      chosen: settings.microphone, used: audioRecorder.activeMicrophone)
+    {
+      microphoneNotice.show(message)
+    }
     // Measure callback-to-ordering latency, not the first frame drawn by the compositor.
     // Keep one numeric-only event per successful start; never include destination text.
     Self.startupLogger.info(

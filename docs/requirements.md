@@ -124,6 +124,12 @@ Purrr must consume a recognized shortcut before the foreground application recei
 
 The maximum duration of one recording is nine minutes. At eight minutes, the transcription bar must replace or augment the waveform with a visible 60-second countdown. Reaching nine minutes automatically ends recording and continues through recognition and processing as if the user had pressed the shortcut again.
 
+### 7.1 Microphone
+
+Settings offers one microphone choice for both modes: System Default, which is the initial value and follows changes to the macOS setting, or a specific connected input device. Choosing a device must not change the macOS setting.
+
+If the chosen device is disconnected, Purrr must record from the system default, say so in Settings, and return to the chosen device once it is connected again. The first recording that falls back must also briefly name the microphone in use above the transcription bar. Later ones stay quiet until the chosen device has been back. If the microphone in use disappears during a recording, Purrr must finish with the audio captured so far.
+
 ## 8. Minimal Architecture
 
 ```text
@@ -330,8 +336,7 @@ Purrr's data flow must be explicit:
 - SwiftPM-based macOS application.
 - Swift and SwiftUI/AppKit for the application shell.
 - Menu bar application. It appears in the Dock and App Switcher only while Settings or History is open.
-- `AVAudioEngine` for microphone capture.
-- Use the current system default microphone. Purrr v1 does not need an input-device selector.
+- `AVCaptureSession` for microphone capture. It records from any device without changing the system default, and delivers 16 kHz mono PCM directly.
 - Native macOS event monitoring for shortcuts.
 - A non-activating AppKit panel for the transcription bar.
 - macOS Accessibility APIs and clipboard paste fallback for delivery.
