@@ -44,6 +44,45 @@ final class MicrophoneTests: XCTestCase {
     XCTAssertEqual(fallback.message(chosen: usb, used: builtIn), "Using MacBook Mic")
   }
 
+  func testMeterStartsOnFirstSamplesAndRunsIndependentlyOfSpeechChunks() {
+    var levels: [Double] = []
+    var chunks: [Data] = []
+    let buffer = RecordingBuffer(
+      onPCMChunk: { chunks.append($0) }, onLevel: { _, level in levels.append(level) })
+    let tenMilliseconds = Data(repeating: 1, count: 320)
+    buffer.startStreaming(sessionID: 1)
+    XCTAssertTrue(levels.isEmpty)
+    buffer.append(tenMilliseconds)
+    XCTAssertEqual(levels.count, 1)
+    for _ in 0..<5 { buffer.append(tenMilliseconds) }
+    XCTAssertEqual(levels.count, 2)
+    XCTAssertTrue(chunks.isEmpty)
+    for _ in 0..<5 { buffer.append(tenMilliseconds) }
+    XCTAssertEqual(levels.count, 3)
+    XCTAssertEqual(chunks.map(\.count), [3_200])
+    let audio = buffer.finish()
+    XCTAssertEqual(chunks.map(\.count), [3_200, 320])
+    XCTAssertEqual(chunks.reduce(Data(), +), audio.pcmData)
+    XCTAssertEqual(audio.duration, 0.11, accuracy: 0.001)
+  }
+
+  func testSpeculativeAudioIsLocalUntilConfirmedAndNeverStreamsAfterFinish() {
+    var streamed = Data()
+    var meters: [UInt64] = []
+    let buffer = RecordingBuffer(
+      onPCMChunk: { streamed.append($0) }, onLevel: { id, _ in meters.append(id) })
+    let held = Data(repeating: 1, count: 6_400)
+    buffer.append(held)
+    XCTAssertTrue(streamed.isEmpty)
+    XCTAssertTrue(meters.isEmpty)
+    buffer.startStreaming(sessionID: 7)
+    XCTAssertEqual(streamed, held)
+    XCTAssertEqual(buffer.finish().pcmData, held)
+    buffer.append(held)
+    XCTAssertEqual(streamed, held)
+    XCTAssertEqual(meters, [7])
+  }
+
   func testLevelFollowsLoudness() {
     func pcm(_ sample: Int16) -> Data {
       [Int16](repeating: sample, count: 1_600).withUnsafeBytes { Data($0) }

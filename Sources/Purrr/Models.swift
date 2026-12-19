@@ -24,6 +24,7 @@ enum SessionMode: String, Codable, CaseIterable, Identifiable {
 
 enum SessionPhase: Equatable {
   case idle
+  case starting
   case recording
   case recognizing
   case processing
@@ -33,6 +34,10 @@ enum SessionPhase: Equatable {
 
   var isActive: Bool {
     self != .idle
+  }
+
+  var canFinishRecording: Bool {
+    self == .starting || self == .recording
   }
 }
 

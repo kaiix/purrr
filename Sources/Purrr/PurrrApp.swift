@@ -30,7 +30,9 @@ struct PurrrApp: App {
     let history = HistoryStore()
     _settings = StateObject(wrappedValue: settings)
     _history = StateObject(wrappedValue: history)
-    _model = StateObject(wrappedValue: AppModel(settings: settings, history: history))
+    let model = AppModel(settings: settings, history: history)
+    _model = StateObject(wrappedValue: model)
+    DispatchQueue.main.async { model.prepareForShortcuts() }
   }
 
   var body: some Scene {

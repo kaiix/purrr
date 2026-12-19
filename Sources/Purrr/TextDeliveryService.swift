@@ -27,10 +27,19 @@ final class TextDeliveryService {
   private static let recoveryPollingInterval: Duration = .milliseconds(100)
 
   private var recovery: DestinationRecovery?
+  private let frontmostApplication: () -> NSRunningApplication?
+
+  init(
+    frontmostApplication: @escaping () -> NSRunningApplication? = {
+      NSWorkspace.shared.frontmostApplication
+    }
+  ) {
+    self.frontmostApplication = frontmostApplication
+  }
 
   func captureDestination() -> CapturedDestination? {
     recovery = nil
-    guard let application = NSWorkspace.shared.frontmostApplication else { return nil }
+    guard let application = frontmostApplication() else { return nil }
     let processIdentifier = application.processIdentifier
     let focusedElement = AccessibilityReader.focusedElement()
     if focusedElement == nil,
@@ -61,7 +70,7 @@ final class TextDeliveryService {
       try? await Task.sleep(for: Self.recoveryPollingInterval)
       guard !Task.isCancelled else { return nil }
       let snapshot = DestinationRecovery.Snapshot(
-        processIdentifier: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+        processIdentifier: frontmostApplication()?.processIdentifier,
         window: AccessibilityReader.focusedWindow(processIdentifier: processIdentifier),
         editableElement: AccessibilityReader.focusedEditableElement(
           processIdentifier: processIdentifier)
@@ -86,7 +95,7 @@ final class TextDeliveryService {
       return .copiedBecauseAccessibilityUnavailable
     }
     guard let destination,
-      NSWorkspace.shared.frontmostApplication?.processIdentifier == destination.processIdentifier,
+      frontmostApplication()?.processIdentifier == destination.processIdentifier,
       let originalElement = destination.focusedElement,
       let currentElement = AccessibilityReader.focusedElement(),
       CFEqual(originalElement, currentElement)

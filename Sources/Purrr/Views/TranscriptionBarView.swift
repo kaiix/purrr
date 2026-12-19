@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 enum TranscriptionBarLayout {
@@ -18,12 +19,14 @@ struct TranscriptionBarView: View {
   @ObservedObject var model: AppModel
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var isHovered = false
+  @State private var wasIdle = true
 
   var body: some View {
     ZStack {
       switch model.phase {
-      case .recording:
-        recordingControls.transition(.opacity)
+      case .idle, .starting, .recording:
+        // Keep the controls laid out while the noninteractive panel is parked.
+        recordingControls.transition(.asymmetric(insertion: .identity, removal: .opacity))
       case .recognizing, .processing, .delivering:
         workingStatus.transition(.opacity)
       case .succeeded:
@@ -31,12 +34,16 @@ struct TranscriptionBarView: View {
           .transition(.opacity)
       case .failed:
         failureStatus.transition(.opacity)
-      case .idle:
-        EmptyView()
       }
     }
-    .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: stateID)
+    .animation(
+      reduceMotion || wasIdle || model.phase == .idle || model.phase.canFinishRecording
+        ? nil : .easeOut(duration: 0.12), value: stateID
+    )
+    // A direct failure or retry must never crossfade from the parked recording controls.
+    .onChange(of: stateID) { wasIdle = model.phase == .idle }
     .environment(\.colorScheme, .dark)
+    .accessibilityHidden(model.phase == .idle)
     .onHover { hovering in
       isHovered = hovering
       model.setStripHovering(hovering)
@@ -180,7 +187,7 @@ struct TranscriptionBarView: View {
   private var stateID: Int {
     switch model.phase {
     case .idle: 0
-    case .recording: 1
+    case .starting, .recording: 1
     case .recognizing, .processing, .delivering: 2
     case .succeeded: 3
     case .failed: 4
@@ -201,6 +208,8 @@ struct TranscriptionBarView: View {
 
   private var accessibilitySummary: String {
     switch model.phase {
+    case .starting:
+      "Purrr starting microphone"
     case .recording where model.isInFinalMinute:
       "Purrr \(model.activeMode?.title ?? "recording"), ends in \(Int(model.remainingTime.rounded(.up))) seconds"
     case .recording:
@@ -227,25 +236,35 @@ struct CharcoalCapsule: View {
 }
 
 private struct VoiceWaveformView: View {
-  let level: Double
+  let level: CurrentValueSubject<Double?, Never>
   let reduceMotion: Bool
 
+  @State private var hasInput = false
   @State private var samples = Array(repeating: CGFloat(0), count: 10)
 
   var body: some View {
-    HStack(spacing: 2) {
-      ForEach(samples.indices, id: \.self) { index in
-        Capsule(style: .continuous)
-          .fill(Color.white.opacity(barOpacity(at: index)))
-          .frame(width: 2, height: barHeight(for: samples[index]))
+    Group {
+      if hasInput {
+        HStack(spacing: 2) {
+          ForEach(samples.indices, id: \.self) { index in
+            Capsule(style: .continuous)
+              .fill(Color.white.opacity(barOpacity(at: index)))
+              .frame(width: 2, height: barHeight(for: samples[index]))
+          }
+        }
+      } else {
+        // Do not suggest that the microphone is live until its first actual samples.
+        Capsule().fill(.white.opacity(0.55)).frame(width: 24, height: 2)
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .onAppear {
-      append(level)
-    }
-    .onChange(of: level) { _, newLevel in
-      append(newLevel)
+    .onReceive(level) { value in
+      hasInput = value != nil
+      if let value {
+        append(value)
+      } else {
+        samples = Array(repeating: 0, count: samples.count)
+      }
     }
   }
 
@@ -261,7 +280,7 @@ private struct VoiceWaveformView: View {
     var next = samples
     next.removeFirst()
     next.append(normalized)
-    withAnimation(.easeOut(duration: 0.08)) {
+    withAnimation(.easeOut(duration: 0.05)) {
       samples = next
     }
   }

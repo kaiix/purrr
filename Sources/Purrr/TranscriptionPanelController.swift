@@ -6,6 +6,9 @@ import SwiftUI
 final class TranscriptionPanelController {
   private var panel: NSPanel
   private var shadow = CapsuleShadowPanel(capsuleSize: TranscriptionBarLayout.stripSize)
+  private var isPresented = false
+  private var enableClicks: DispatchWorkItem?
+  private static let openingKey = "Purrr.stripOpening"
   private let readWindowServerVisibility: (NSWindow) -> Bool?
   private var lastVisibilityCheckAt: TimeInterval?
   private var didRetryMissingWindow = false
@@ -17,6 +20,9 @@ final class TranscriptionPanelController {
     hostingView.sizingOptions = []
     hostingView.safeAreaRegions = []
     self.init(contentView: hostingView)
+    // Pay for SwiftUI's first layout and drawing before either window is ordered in.
+    panel.display()
+    shadow.display()
   }
 
   init(
@@ -38,6 +44,7 @@ final class TranscriptionPanelController {
         defer: true
       )
     panel.level = .floating
+    panel.animationBehavior = .none
     panel.isOpaque = false
     panel.backgroundColor = .clear
     panel.hasShadow = false
@@ -53,32 +60,95 @@ final class TranscriptionPanelController {
     panel.contentView = contentView
     panel.contentMinSize = panelSize
     panel.contentMaxSize = panelSize
+    panel.setContentSize(panelSize)
     return panel
   }
 
-  func show() {
-    let panelSize = TranscriptionBarLayout.panelSize
-    panel.setContentSize(panelSize)
-    panel.contentView?.frame = NSRect(origin: .zero, size: panelSize)
+  // Resizing even an ordered-in NSPanel can wait on a Window Server fence. Keep the
+  // final geometry and switch only the content layers between transparent and opaque.
+  func prepare() {
+    guard !isPresented else { return }
+    shadow.animationBehavior = .none
+    park()
     position()
-    // Window alpha animations outlive their completion-handler guards. Keep presentation
-    // synchronous so an earlier fade-out cannot make a new recording invisible.
-    panel.alphaValue = 1
-    shadow.alphaValue = 1
-    panel.orderFrontRegardless()
+    if !panel.isVisible { panel.orderFrontRegardless() }
     shadow.attach(below: panel)
+  }
+
+  private func park() {
+    enableClicks?.cancel()
+    enableClicks = nil
+    panel.ignoresMouseEvents = true
+    for window in [panel, shadow] {
+      window.contentView?.layer?.removeAnimation(forKey: Self.openingKey)
+      window.contentView?.alphaValue = 0
+    }
+  }
+
+  private func position() {
+    let screen = NSScreen.main ?? NSScreen.screens.first
+    guard let visible = screen?.visibleFrame else { return }
+    let origin = NSPoint(
+      x: (visible.midX - panel.frame.width / 2).rounded(),
+      y: visible.minY + TranscriptionBarLayout.bottomOffset)
+    if panel.frame.origin != origin { panel.setFrameOrigin(origin) }
+  }
+
+  func show(opening: Bool = false) {
+    let restoring = isPresented
+    isPresented = true
+    position()
+    if panel.alphaValue != 1 { panel.alphaValue = 1 }
+    if shadow.alphaValue != 1 { shadow.alphaValue = 1 }
+    if restoring || !panel.isVisible { panel.orderFrontRegardless() }
+    if restoring || !shadow.isVisible || shadow.parent !== panel { shadow.attach(below: panel) }
+    panel.contentView?.alphaValue = 1
+    shadow.contentView?.alphaValue = 1
+    if opening && !restoring && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+      animateOpening()
+    }
+    if panel.ignoresMouseEvents && enableClicks == nil {
+      // Changing the window's event region in the opening transaction can present
+      // the shadow a frame before the controls. Let both layers commit together first.
+      let work = DispatchWorkItem { [weak self] in
+        guard let self, self.isPresented else { return }
+        self.enableClicks = nil
+        self.panel.ignoresMouseEvents = false
+      }
+      enableClicks = work
+      DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(32), execute: work)
+    }
     Self.logger.info("Presented transcription panel")
   }
 
+  private func animateOpening() {
+    for window in [panel, shadow] {
+      guard let layer = window.contentView?.layer else { continue }
+      // AppKit normally anchors its backing layers at a corner. Scale about the strip
+      // center without moving the hit targets or changing the model layer's geometry.
+      let dx = (0.5 - layer.anchorPoint.x) * window.frame.width
+      let dy = (0.5 - layer.anchorPoint.y) * window.frame.height
+      let animation = CABasicAnimation(keyPath: "transform")
+      animation.fromValue = CATransform3DMakeAffineTransform(
+        CGAffineTransform(translationX: dx, y: dy).scaledBy(x: 0.72, y: 0.8)
+          .translatedBy(x: -dx, y: -dy))
+      animation.toValue = CATransform3DIdentity
+      animation.timingFunction = CAMediaTimingFunction(controlPoints: 0.05, 0.6, 0.4, 0.95)
+      animation.duration = 0.2
+      layer.add(animation, forKey: Self.openingKey)
+    }
+  }
+
   func hide() {
+    isPresented = false
     lastVisibilityCheckAt = nil
     didRetryMissingWindow = false
-    panel.orderOut(nil)
-    shadow.orderOut(nil)
+    park()
     Self.logger.info("Hid transcription panel")
   }
 
   func ensureVisibleWhileRecording(now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+    guard isPresented else { return }
     if !panel.isVisible || panel.alphaValue < 1 {
       didRetryMissingWindow = false
       Self.logger.notice("Restoring an ordered-out or transparent transcription panel")
@@ -135,16 +205,6 @@ final class TranscriptionPanelController {
     else { return false }
     return record[kCGWindowIsOnscreen as String] as? Bool ?? false
   }
-
-  private func position() {
-    let screen = NSScreen.main ?? NSScreen.screens.first
-    guard let visibleFrame = screen?.visibleFrame else { return }
-    let origin = NSPoint(
-      x: visibleFrame.midX - panel.frame.width / 2,
-      y: visibleFrame.minY + TranscriptionBarLayout.bottomOffset
-    )
-    panel.setFrameOrigin(origin)
-  }
 }
 
 // The soft shadow under a charcoal capsule. It is a separate click-through window so the
@@ -188,6 +248,10 @@ final class CapsuleShadowPanel: NSPanel {
   func attach(below parent: NSPanel) {
     setFrameOrigin(
       NSPoint(x: parent.frame.midX - frame.width / 2, y: parent.frame.midY - frame.height / 2))
-    if self.parent !== parent { parent.addChildWindow(self, ordered: .below) }
+    if self.parent !== parent {
+      parent.addChildWindow(self, ordered: .below)
+    } else if !isVisible {
+      order(.below, relativeTo: parent.windowNumber)
+    }
   }
 }

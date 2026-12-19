@@ -5,26 +5,57 @@ import XCTest
 
 final class TranscriptionPanelTests: XCTestCase {
   @MainActor
-  func testRepeatedPresentationIsImmediatelyVisibleWithoutStealingFocus() throws {
+  func testRepeatedPresentationIsImmediatelyVisibleWithoutStealingFocus() async throws {
     _ = NSApplication.shared
     let content = NSView()
-    let controller = TranscriptionPanelController(contentView: content)
-    let panel = try XCTUnwrap(content.window)
-    defer { controller.hide() }
+    let panel = VisibilityPanel(
+      contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+      backing: .buffered, defer: false)
+    let controller = TranscriptionPanelController(contentView: content, panel: panel)
+    controller.prepare()
+    let shadow = try XCTUnwrap(panel.childWindows?.first)
+    defer { panel.close() }
+    assertParked(panel, shadow)
+    let parkedFrame = panel.frame
+    let presentationCount = panel.presentationCount
 
     for _ in 0..<3 {
-      controller.show()
+      let interactive = expectation(description: "The strip accepts clicks after presentation")
+      panel.onAcceptClicks = { interactive.fulfill() }
+      controller.show(opening: true)
       XCTAssertTrue(panel.isVisible)
+      XCTAssertEqual(content.alphaValue, 1)
+      XCTAssertEqual(panel.frame, parkedFrame)
+      XCTAssertEqual(panel.presentationCount, presentationCount)
+      XCTAssertEqual(panel.frame.size, TranscriptionBarLayout.panelSize)
       XCTAssertEqual(panel.alphaValue, 1)
       XCTAssertFalse(panel.canBecomeKey)
       XCTAssertFalse(panel.canBecomeMain)
-      let shadow = try XCTUnwrap(panel.childWindows?.first)
+      XCTAssertTrue(panel.childWindows?.first === shadow)
       XCTAssertTrue(shadow.isVisible)
+      XCTAssertTrue(shadow.ignoresMouseEvents)
+      XCTAssertEqual(shadow.contentView?.alphaValue, 1)
+      XCTAssertGreaterThan(shadow.frame.width, panel.frame.width)
+      XCTAssertEqual(shadow.frame.midX, panel.frame.midX, accuracy: 0.5)
+      XCTAssertEqual(shadow.frame.midY, panel.frame.midY, accuracy: 0.5)
       XCTAssertEqual(shadow.alphaValue, 1)
+      let result = await XCTWaiter.fulfillment(of: [interactive], timeout: 2)
+      XCTAssertEqual(result, .completed)
+      XCTAssertFalse(panel.ignoresMouseEvents)
 
       controller.hide()
-      XCTAssertFalse(panel.isVisible)
-      XCTAssertFalse(shadow.isVisible)
+      controller.ensureVisibleWhileRecording()
+      assertParked(panel, shadow)
+    }
+  }
+
+  @MainActor
+  private func assertParked(_ windows: NSWindow...) {
+    for window in windows {
+      XCTAssertTrue(window.isVisible, "The window should stay ordered in between sessions.")
+      XCTAssertEqual(window.contentView?.alphaValue, 0)
+      XCTAssertTrue(window.ignoresMouseEvents)
+      XCTAssertFalse(window.isKeyWindow)
     }
   }
 
@@ -110,8 +141,7 @@ final class TranscriptionPanelTests: XCTestCase {
     controller.ensureVisibleWhileRecording(now: 102)
     XCTAssertTrue(content.window === replacement)
     controller.hide()
-    XCTAssertFalse(replacement.isVisible)
-    XCTAssertFalse(replacementShadow.isVisible)
+    assertParked(replacement, replacementShadow)
   }
 
   @MainActor
@@ -191,8 +221,11 @@ final class TranscriptionPanelTests: XCTestCase {
     }
     controller.hide()
     controller.show()
+    let count = panel.presentationCount
     controller.ensureVisibleWhileRecording(now: 105)
-    XCTAssertEqual(panel.orderOutCount, 1, "The new session must start with an in-place retry.")
+    XCTAssertEqual(panel.presentationCount, count + 1, "A new session must retry in place.")
+    XCTAssertEqual(panel.orderOutCount, 0)
+    XCTAssertNotNil(panel.contentView)
   }
 
   @MainActor
@@ -263,6 +296,13 @@ private final class VisibilityPanel: NSPanel {
   var simulatesOrderedIn = false
   var orderOutCount = 0
   var keepsInactive = false
+
+  var onAcceptClicks: (() -> Void)?
+  override var ignoresMouseEvents: Bool {
+    didSet {
+      if !ignoresMouseEvents { onAcceptClicks?() }
+    }
+  }
 
   var actuallyOrderedIn: Bool { super.isVisible }
   override var isVisible: Bool { simulatesOrderedIn || super.isVisible }

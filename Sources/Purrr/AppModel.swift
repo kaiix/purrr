@@ -29,7 +29,8 @@ final class AppModel: ObservableObject {
 
   @Published private(set) var phase: SessionPhase = .idle
   @Published private(set) var activeMode: SessionMode?
-  @Published private(set) var audioLevel: Double = 0
+  // Meter ticks belong to the waveform, not every view observing this model.
+  let audioLevel = CurrentValueSubject<Double?, Never>(nil)
   @Published private(set) var elapsed: TimeInterval = 0
   @Published private(set) var statusMessage: String = ""
   @Published private(set) var failureTitle = "Failed"
@@ -45,13 +46,13 @@ final class AppModel: ObservableObject {
 
   let settings: AppSettings
   let history: HistoryStore
-  let vocabulary = VocabularyStore()
+  let vocabulary: VocabularyStore
 
   private let shortcuts = GlobalShortcutMonitor()
-  private let audioRecorder = AudioRecorder()
+  private let audioRecorder: any RecordingInput
   private let speechEngine: any SpeechEngine
   private let textProcessor: any TextProcessor
-  private let delivery = TextDeliveryService()
+  private let delivery: TextDeliveryService
   private let submittedTextObserver = SubmittedTextObserver()
   private let windows = AppWindowCoordinator()
   private let microphoneNotice = MicrophoneNoticeController()
@@ -59,8 +60,8 @@ final class AppModel: ObservableObject {
   private var destination: CapturedDestination?
   private var destinationRecoveryTask: Task<Void, Never>?
   private var activeTargetLanguage: TranslationLanguage?
-  private var isStartingSession = false
-  private var isKeyDown = false
+  private var isRequestingPermission = false
+  private var finishWhenReady = false
   private var isHoldSession = false
   private var isHoldingAudio = false
   private var currentSessionID: UInt64 = 0
@@ -76,17 +77,23 @@ final class AppModel: ObservableObject {
   private var vocabularyReviewTasks: [UUID: Task<Void, Never>] = [:]
   private var reviewingCandidateIDs = Set<String>()
 
-  private lazy var panelController = TranscriptionPanelController(model: self)
+  private var panelController: TranscriptionPanelController?
   private lazy var vocabularyNotices = VocabularyNoticeController(vocabulary: vocabulary)
 
   init(
     settings: AppSettings,
     history: HistoryStore,
+    vocabularyStore: VocabularyStore? = nil,
+    delivery: TextDeliveryService = TextDeliveryService(),
+    audioRecorder: any RecordingInput = AudioRecorder(),
     speechEngine: any SpeechEngine = DoubaoImeSpeechEngine(),
     textProcessor: any TextProcessor = OpenAICompatibleTextProcessor()
   ) {
     self.settings = settings
     self.history = history
+    self.vocabulary = vocabularyStore ?? VocabularyStore()
+    self.delivery = delivery
+    self.audioRecorder = audioRecorder
     self.speechEngine = speechEngine
     self.textProcessor = textProcessor
 
@@ -121,7 +128,6 @@ final class AppModel: ObservableObject {
       }
     }
     let submittedTextObserver = self.submittedTextObserver
-    let delivery = self.delivery
     shortcuts.onKeyDown = { [weak submittedTextObserver, weak delivery] event in
       delivery?.handleUserInteraction()
       submittedTextObserver?.handleKeyDown(event)
@@ -148,9 +154,10 @@ final class AppModel: ObservableObject {
     audioRecorder.onPCMChunk = { [weak speechEngine] chunk in
       speechEngine?.send(chunk)
     }
-    audioRecorder.onLevel = { [weak self] level in
+    audioRecorder.onLevel = { [weak self] id, level in
       DispatchQueue.main.async {
-        self?.audioLevel = level
+        guard let self, self.currentSessionID == id, self.phase == .recording else { return }
+        self.audioLevel.send(level)
       }
     }
     NotificationCenter.default.publisher(for: AVCaptureDevice.wasConnectedNotification)
@@ -160,20 +167,12 @@ final class AppModel: ObservableObject {
         self?.microphoneFallback.microphoneConnected(id: id)
       }
       .store(in: &cancellables)
-    audioRecorder.onInterruption = { [weak self] in
+    audioRecorder.onInterruption = { [weak self] id in
       DispatchQueue.main.async {
-        self?.stopRecording()
+        guard let self, self.currentSessionID == id else { return }
+        self.stopRecording()
       }
     }
-
-    settings.$dictateBindings
-      .combineLatest(settings.$translateBindings)
-      .sink { [weak self] dictate, translate in
-        guard let self else { return }
-        self.shortcutWarning = nil
-        self.shortcuts.register(dictate: dictate, translate: translate)
-      }
-      .store(in: &cancellables)
 
     NotificationCenter.default.publisher(for: .purrrShowSettings)
       .sink { [weak self] _ in
@@ -189,6 +188,21 @@ final class AppModel: ObservableObject {
         self?.history.cleanupExpired()
       }
     }
+  }
+
+  func prepareForShortcuts() {
+    guard panelController == nil else { return }
+    panelController = TranscriptionPanelController(model: self)
+    panelController?.prepare()
+    installEscapeMonitor()
+    settings.$dictateBindings
+      .combineLatest(settings.$translateBindings)
+      .sink { [weak self] dictate, translate in
+        guard let self else { return }
+        self.shortcutWarning = nil
+        self.shortcuts.register(dictate: dictate, translate: translate)
+      }
+      .store(in: &cancellables)
   }
 
   deinit {
@@ -275,7 +289,7 @@ final class AppModel: ObservableObject {
   func toggle(
     _ mode: SessionMode, triggeredAt: TimeInterval = ProcessInfo.processInfo.systemUptime
   ) {
-    if phase == .recording {
+    if phase.canFinishRecording {
       guard activeMode == mode else { return }
       stopRecording()
       return
@@ -284,42 +298,51 @@ final class AppModel: ObservableObject {
   }
 
   private func startSession(_ mode: SessionMode, isHold: Bool, triggeredAt: TimeInterval) {
-    guard phase == .idle, !isStartingSession else {
-      discardHeldAudio()
+    // If setup fails, a speculative hold must never reach History or the speech service.
+    defer { discardHeldAudio() }
+    guard phase == .idle, !isRequestingPermission else { return }
+    let beganAt = ProcessInfo.processInfo.systemUptime
+    if settings.llmEnabled && !settings.isLLMConfigured {
+      showTransientFailure("Finish LLM setup first.", title: "Set up LLM", action: .llm)
       return
     }
-    isStartingSession = true
-    isHoldSession = isHold
-    Task {
-      defer { isStartingSession = false }
-      // The key is usually up again once a permission prompt is answered, so don't start then.
-      if isHold, !AudioRecorder.isPermitted {
-        isHoldSession = false
-        if await !AudioRecorder.requestPermission() {
+    if mode == .translate && !settings.llmEnabled {
+      showTransientFailure(
+        "Turn on the LLM to use Translate.", title: "LLM is off", action: .llm)
+      return
+    }
+    let requestedDestination = delivery.captureDestination()
+    let capturedAt = ProcessInfo.processInfo.systemUptime
+    func start() {
+      destination = requestedDestination
+      isHoldSession = isHold
+      begin(mode, triggeredAt: triggeredAt, beganAt: beganAt, capturedAt: capturedAt)
+    }
+    if audioRecorder.hasPermission {
+      start()
+    } else {
+      isRequestingPermission = true
+      Task {
+        defer { isRequestingPermission = false }
+        guard await audioRecorder.requestPermission() else {
           showMicrophoneBlocked()
+          return
         }
-        return
+        // A hold is usually over by the time the user dismisses the permission prompt.
+        if !isHold { start() }
       }
-      await begin(mode, triggeredAt: triggeredAt)
-      // Still held only if the session could not start.
-      discardHeldAudio()
-      finishHoldSessionIfReleased()
     }
   }
 
   /// Audio recorded before a key press is understood stays in memory, so a key combination that
   /// merely contains a bound modifier never sends or saves any.
-  private func handleKey(_ event: GlobalShortcutMonitor.KeyEvent) {
-    switch event.kind {
-    case .pressed, .held: isKeyDown = true
-    case .tapped, .interrupted, .released: isKeyDown = false
-    }
-    let isRecordingMode = phase == .recording && activeMode == event.mode && !isHoldSession
+  func handleKey(_ event: GlobalShortcutMonitor.KeyEvent) {
+    let isRecordingMode = phase.canFinishRecording && activeMode == event.mode && !isHoldSession
     switch KeyAction(for: event.kind, binding: event.binding, isRecording: isRecordingMode) {
     case .none:
       break
     case .prepare:
-      guard phase == .idle, !isStartingSession, AudioRecorder.isPermitted else { return }
+      guard phase == .idle, !isRequestingPermission, audioRecorder.hasPermission else { return }
       isHoldingAudio = true
       audioRecorder.startHoldingAudio(using: settings.microphone)
     case .discard:
@@ -331,23 +354,23 @@ final class AppModel: ObservableObject {
     case .finish:
       stopRecording()
     case .finishHold:
-      finishHoldSessionIfReleased()
+      if isHoldSession { stopRecording() }
     }
-  }
-
-  private func finishHoldSessionIfReleased() {
-    guard isHoldSession, !isKeyDown else { return }
-    stopRecording()
   }
 
   private func discardHeldAudio() {
     guard isHoldingAudio else { return }
     isHoldingAudio = false
-    audioRecorder.discardHeldAudio()
+    audioRecorder.cancelPreparation(keeping: nil)
   }
 
   func cancelRecording() {
-    guard phase == .recording, let mode = activeMode else { return }
+    guard phase.canFinishRecording, let mode = activeMode else { return }
+    if phase == .starting {
+      abortStartup()
+      return
+    }
+    currentSessionID &+= 1
     let recording = audioRecorder.stop()
     speechEngine.cancel()
     stopClock()
@@ -361,7 +384,7 @@ final class AppModel: ObservableObject {
       failureMessage: "Cancelled"
     )
     resetSession()
-    panelController.hide()
+    panelController?.hide()
   }
 
   func cancelProcessing() {
@@ -389,11 +412,11 @@ final class AppModel: ObservableObject {
       )
     }
     resetSession()
-    panelController.hide()
+    panelController?.hide()
   }
 
   func cancel() {
-    if phase == .recording {
+    if phase.canFinishRecording {
       cancelRecording()
     } else {
       cancelProcessing()
@@ -404,7 +427,7 @@ final class AppModel: ObservableObject {
     guard let tab = failureAction else { return }
     currentSessionID &+= 1
     resetSession()
-    panelController.hide()
+    panelController?.hide()
     settingsTab = tab
     showSettings()
   }
@@ -414,7 +437,7 @@ final class AppModel: ObservableObject {
   }
 
   func retry(_ entry: HistoryEntry) {
-    guard phase == .idle, !isStartingSession else { return }
+    guard phase == .idle, !isRequestingPermission else { return }
     guard entry.expiresAt > Date() else {
       showTransientFailure("This recording has expired.", title: "Expired")
       return
@@ -434,7 +457,7 @@ final class AppModel: ObservableObject {
     activeMode = entry.mode
     activeTargetLanguage = entry.targetLanguage
     history.markRetrying(id: entry.id)
-    panelController.show()
+    panelController?.show()
 
     if entry.failureStage == .languageModel,
       let source = entry.rawTranscript,
@@ -529,6 +552,7 @@ final class AppModel: ObservableObject {
   }
 
   func refreshGlobalShortcuts() {
+    installEscapeMonitor()
     shortcuts.register(
       dictate: settings.dictateBindings,
       translate: settings.translateBindings
@@ -539,23 +563,9 @@ final class AppModel: ObservableObject {
     shortcuts.isSuspended = suspended
   }
 
-  private func begin(_ mode: SessionMode, triggeredAt: TimeInterval) async {
-    let beganAt = ProcessInfo.processInfo.systemUptime
-    if settings.llmEnabled && !settings.isLLMConfigured {
-      showTransientFailure("Finish LLM setup first.", title: "Set up LLM", action: .llm)
-      return
-    }
-    if mode == .translate && !settings.llmEnabled {
-      showTransientFailure(
-        "Turn on the LLM to use Translate.", title: "LLM is off", action: .llm)
-      return
-    }
-    let requestedDestination = delivery.captureDestination()
-    let capturedAt = ProcessInfo.processInfo.systemUptime
-    guard await AudioRecorder.requestPermission() else {
-      showMicrophoneBlocked()
-      return
-    }
+  private func begin(
+    _ mode: SessionMode, triggeredAt: TimeInterval, beganAt: TimeInterval, capturedAt: TimeInterval
+  ) {
     let permittedAt = ProcessInfo.processInfo.systemUptime
 
     currentSessionID &+= 1
@@ -563,23 +573,13 @@ final class AppModel: ObservableObject {
     activeTargetLanguage = mode == .translate ? settings.targetLanguage : nil
     pendingRetryID = nil
     pendingRecording = nil
-    destination = requestedDestination
     elapsed = 0
-    audioLevel = 0
+    audioLevel.send(nil)
     statusMessage = mode.title
 
-    let speechStartedAt: TimeInterval
-    let audioStartedAt: TimeInterval
+    let sessionID = currentSessionID
     do {
-      try speechEngine.start(sessionID: currentSessionID)
-      speechStartedAt = ProcessInfo.processInfo.systemUptime
-      if isHoldingAudio {
-        try audioRecorder.releaseHeldAudio()
-        isHoldingAudio = false
-      } else {
-        try audioRecorder.start(using: settings.microphone)
-      }
-      audioStartedAt = ProcessInfo.processInfo.systemUptime
+      try speechEngine.start(sessionID: sessionID)
     } catch {
       speechEngine.cancel()
       resetSession()
@@ -587,25 +587,63 @@ final class AppModel: ObservableObject {
       return
     }
 
-    phase = .recording
-    sessionStartedAt = Date()
-    startClock()
-    startDestinationRecovery()
-    installEscapeMonitor()
-    let panel = panelController
-    let panelPreparedAt = ProcessInfo.processInfo.systemUptime
-    panel.show()
-    let presentedAt = ProcessInfo.processInfo.systemUptime
-    if let message = microphoneFallback.message(
-      chosen: settings.microphone, used: audioRecorder.activeMicrophone)
-    {
-      microphoneNotice.show(message)
+    let speechStartedAt = ProcessInfo.processInfo.systemUptime
+    let chosen = settings.microphone
+    phase = .starting
+    audioRecorder.prepare(using: chosen, fromHold: isHoldingAudio, sessionID: sessionID) {
+      [weak self] result in
+      guard let self, self.currentSessionID == sessionID, self.phase == .starting else { return }
+      switch result {
+      case .success(let microphone):
+        let readyAt = ProcessInfo.processInfo.systemUptime
+        Self.startupLogger.info(
+          "Recording ready (ms): audio=\((readyAt - speechStartedAt) * 1_000, format: .fixed(precision: 1)) total=\((readyAt - triggeredAt) * 1_000, format: .fixed(precision: 1))"
+        )
+        self.audioRecorder.startStreaming(sessionID: sessionID)
+        self.phase = .recording
+        self.sessionStartedAt = Date()
+        if self.finishWhenReady {
+          self.stopRecording()
+          return
+        }
+        self.startClock()
+        if let message = self.microphoneFallback.message(chosen: chosen, used: microphone) {
+          self.microphoneNotice.show(message)
+        }
+      case .failure(let error):
+        self.abortStartup(failure: error.localizedDescription)
+      }
     }
-    // Measure callback-to-ordering latency, not the first frame drawn by the compositor.
-    // Keep one numeric-only event per successful start; never include destination text.
+    // A confirmed hold now belongs to this session, not the tentative key press.
+    isHoldingAudio = false
+    let panelPreparedAt = ProcessInfo.processInfo.systemUptime
+    panelController?.show(opening: true)
+    let presentedAt = ProcessInfo.processInfo.systemUptime
+    startDestinationRecovery()
+    // Audio readiness overlaps presentation. Neither number measures compositor latency.
     Self.startupLogger.info(
-      "Recording startup (ms): dispatch=\((beganAt - triggeredAt) * 1_000, format: .fixed(precision: 1)) capture=\((capturedAt - beganAt) * 1_000, format: .fixed(precision: 1)) permission=\((permittedAt - capturedAt) * 1_000, format: .fixed(precision: 1)) speechSetup=\((speechStartedAt - permittedAt) * 1_000, format: .fixed(precision: 1)) audio=\((audioStartedAt - speechStartedAt) * 1_000, format: .fixed(precision: 1)) ui=\((panelPreparedAt - audioStartedAt) * 1_000, format: .fixed(precision: 1)) present=\((presentedAt - panelPreparedAt) * 1_000, format: .fixed(precision: 1)) total=\((presentedAt - triggeredAt) * 1_000, format: .fixed(precision: 1))"
+      "Recording startup (ms): dispatch=\((beganAt - triggeredAt) * 1_000, format: .fixed(precision: 1)) capture=\((capturedAt - beganAt) * 1_000, format: .fixed(precision: 1)) permission=\((permittedAt - capturedAt) * 1_000, format: .fixed(precision: 1)) speechSetup=\((speechStartedAt - permittedAt) * 1_000, format: .fixed(precision: 1)) ui=\((panelPreparedAt - speechStartedAt) * 1_000, format: .fixed(precision: 1)) present=\((presentedAt - panelPreparedAt) * 1_000, format: .fixed(precision: 1)) total=\((presentedAt - triggeredAt) * 1_000, format: .fixed(precision: 1))"
     )
+  }
+
+  private func abortStartup(failure: String? = nil) {
+    guard let mode = activeMode else { return }
+    currentSessionID &+= 1
+    speechEngine.cancel()
+    // Keep only audio from a confirmed session, even if another starts before cleanup.
+    audioRecorder.cancelPreparation { [history, activeTargetLanguage] recording in
+      history.add(
+        mode: mode, recording: recording, rawTranscript: nil, processedText: nil,
+        targetLanguage: activeTargetLanguage, status: failure == nil ? .dismissed : .failed,
+        failureStage: failure == nil ? nil : .speechRecognition,
+        failureMessage: failure ?? "Cancelled")
+    }
+    resetSession()
+    if let failure {
+      showTransientFailure(failure)
+    } else {
+      panelController?.hide()
+    }
   }
 
   private func startDestinationRecovery() {
@@ -622,10 +660,14 @@ final class AppModel: ObservableObject {
   }
 
   private func stopRecording() {
+    if phase == .starting {
+      finishWhenReady = true
+      return
+    }
     guard phase == .recording else { return }
     pendingRecording = audioRecorder.stop()
     stopClock()
-    audioLevel = 0
+    audioLevel.send(nil)
     phase = .recognizing
     statusMessage = "Waiting for final text"
     speechEngine.finish()
@@ -643,9 +685,14 @@ final class AppModel: ObservableObject {
         return
       }
       Task {
+        guard sessionID == currentSessionID else { return }
         await processTranscript(value)
       }
     case .failed(let message):
+      if phase == .starting {
+        abortStartup(failure: message)
+        return
+      }
       if phase == .recording {
         pendingRecording = audioRecorder.stop()
         stopClock()
@@ -769,7 +816,7 @@ final class AppModel: ObservableObject {
         failureMessage: "No speech detected."
       )
       resetSession()
-      panelController.hide()
+      panelController?.hide()
     }
   }
 
@@ -844,7 +891,7 @@ final class AppModel: ObservableObject {
     failureAction = action
     phase = .failed(message)
     statusMessage = message
-    panelController.show()
+    panelController?.show()
     scheduleReset(after: 2.5)
   }
 
@@ -856,9 +903,9 @@ final class AppModel: ObservableObject {
       while isStripHovered, case .failed = phase, currentSessionID == scheduledSessionID {
         try? await Task.sleep(for: .milliseconds(250))
       }
-      guard currentSessionID == scheduledSessionID, phase != .recording else { return }
+      guard currentSessionID == scheduledSessionID, !phase.canFinishRecording else { return }
       resetSession()
-      panelController.hide()
+      panelController?.hide()
     }
   }
 
@@ -873,14 +920,11 @@ final class AppModel: ObservableObject {
     failureAction = nil
     isStripHovered = false
     isHoldSession = false
+    finishWhenReady = false
     destinationRecoveryTask?.cancel()
     destinationRecoveryTask = nil
     destination = nil
-    audioLevel = 0
-    if let escapeMonitor {
-      NSEvent.removeMonitor(escapeMonitor)
-      self.escapeMonitor = nil
-    }
+    audioLevel.send(nil)
     elapsed = 0
     statusMessage = ""
   }
@@ -893,8 +937,9 @@ final class AppModel: ObservableObject {
         guard !Task.isCancelled, let self, self.phase == .recording,
           let startedAt = self.sessionStartedAt
         else { return }
-        self.panelController.ensureVisibleWhileRecording()
         self.elapsed = Date().timeIntervalSince(startedAt)
+        // Keep synchronous Window Server queries out of the opening animation.
+        if self.elapsed >= 0.5 { self.panelController?.ensureVisibleWhileRecording() }
         if self.elapsed >= 9 * 60 {
           self.stopRecording()
           return
