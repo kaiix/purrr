@@ -272,6 +272,31 @@ enum AccessibilityReader {
     return elementAttribute(systemWide, kAXFocusedUIElementAttribute as String)
   }
 
+  static func focusedWindow(processIdentifier: pid_t) -> AXUIElement? {
+    elementAttribute(
+      AXUIElementCreateApplication(processIdentifier), kAXFocusedWindowAttribute as String)
+  }
+
+  /// The focused element, when it belongs to the process and accepts text.
+  static func focusedEditableElement(processIdentifier: pid_t) -> AXUIElement? {
+    guard let element = focusedElement(), pid(of: element) == processIdentifier,
+      isEditableTextElement(element, role: stringAttribute(element, kAXRoleAttribute as String))
+    else {
+      return nil
+    }
+    return element
+  }
+
+  /// Asks an Electron app to build the accessibility tree it leaves off by default. Other apps
+  /// reject the attribute. Its value does not report whether the tree is ready.
+  static func enableManualAccessibility(processIdentifier: pid_t) -> Bool {
+    AXUIElementSetAttributeValue(
+      AXUIElementCreateApplication(processIdentifier),
+      "AXManualAccessibility" as CFString,
+      kCFBooleanTrue
+    ) == .success
+  }
+
   static func focusedTextSnapshot(processIdentifier: pid_t) -> AccessibleTextSnapshot? {
     guard let element = focusedElement(), pid(of: element) == processIdentifier else {
       return nil

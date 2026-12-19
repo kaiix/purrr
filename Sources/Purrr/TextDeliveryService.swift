@@ -23,13 +23,54 @@ enum DeliveryResult {
 }
 
 final class TextDeliveryService {
+  private static let recoveryDuration: TimeInterval = 10
+  private static let recoveryPollingInterval: Duration = .milliseconds(100)
+
+  private var recovery: DestinationRecovery?
+
   func captureDestination() -> CapturedDestination? {
+    recovery = nil
     guard let application = NSWorkspace.shared.frontmostApplication else { return nil }
+    let processIdentifier = application.processIdentifier
+    let focusedElement = AccessibilityReader.focusedElement()
+    if focusedElement == nil,
+      let window = AccessibilityReader.focusedWindow(processIdentifier: processIdentifier),
+      AccessibilityReader.enableManualAccessibility(processIdentifier: processIdentifier)
+    {
+      recovery = DestinationRecovery(processIdentifier: processIdentifier, window: window)
+    }
     return CapturedDestination(
-      processIdentifier: application.processIdentifier,
+      processIdentifier: processIdentifier,
       bundleIdentifier: application.bundleIdentifier,
-      focusedElement: AccessibilityReader.focusedElement()
+      focusedElement: focusedElement
     )
+  }
+
+  /// Call for every click or key press, which may move focus before recovery finishes.
+  func handleUserInteraction() {
+    recovery?.abandon()
+  }
+
+  /// Waits for the focused element that was unavailable to the latest `captureDestination()`.
+  @MainActor
+  func recoverFocusedElement() async -> AXUIElement? {
+    let deadline = ProcessInfo.processInfo.systemUptime + Self.recoveryDuration
+    while let processIdentifier = recovery?.processIdentifier, recovery?.isAbandoned == false,
+      ProcessInfo.processInfo.systemUptime < deadline
+    {
+      try? await Task.sleep(for: Self.recoveryPollingInterval)
+      guard !Task.isCancelled else { return nil }
+      let snapshot = DestinationRecovery.Snapshot(
+        processIdentifier: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+        window: AccessibilityReader.focusedWindow(processIdentifier: processIdentifier),
+        editableElement: AccessibilityReader.focusedEditableElement(
+          processIdentifier: processIdentifier)
+      )
+      if let element = recovery?.observe(snapshot) {
+        return element
+      }
+    }
+    return nil
   }
 
   func deliver(_ text: String, to destination: CapturedDestination?) -> DeliveryResult {
