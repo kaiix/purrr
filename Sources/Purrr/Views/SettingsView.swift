@@ -6,6 +6,7 @@ struct SettingsView: View {
   @ObservedObject var settings: AppSettings
   @ObservedObject var model: AppModel
   @State private var shortcutError: String?
+  @StateObject private var keyRecorder = KeyBindingRecorder()
   @State private var microphoneStatus = AVCaptureDevice.authorizationStatus(for: .audio)
   @State private var accessibilityGranted = false
 
@@ -77,25 +78,13 @@ struct SettingsView: View {
   private var general: some View {
     Form {
       Section {
-        LabeledContent("Dictate") {
-          ShortcutRecorder(shortcut: settings.dictateShortcut) { candidate in
-            setShortcut(candidate, other: settings.translateShortcut) {
-              settings.dictateShortcut = candidate
-            }
-          }
-        }
-        LabeledContent {
-          ShortcutRecorder(shortcut: settings.translateShortcut) { candidate in
-            setShortcut(candidate, other: settings.dictateShortcut) {
-              settings.translateShortcut = candidate
-            }
-          }
-        } label: {
-          Text("Translate")
-          if !settings.llmEnabled {
-            Text("Needs the LLM")
-          }
-        }
+        KeyBindingsRow(
+          mode: .dictate, bindings: $settings.dictateBindings, recorder: keyRecorder
+        ) { addBinding($0, to: .dictate) }
+        KeyBindingsRow(
+          mode: .translate, detail: settings.llmEnabled ? nil : "Needs the LLM",
+          bindings: $settings.translateBindings, recorder: keyRecorder
+        ) { addBinding($0, to: .translate) }
         Picker("Translate into", selection: $settings.targetLanguage) {
           ForEach(TranslationLanguage.allCases) { language in
             Text(language.title).tag(language)
@@ -109,22 +98,23 @@ struct SettingsView: View {
           Label(warning, systemImage: "exclamationmark.triangle.fill")
             .foregroundStyle(.orange)
             .font(.callout)
+        } else if functionKeyHasSystemAction {
+          Text("If Fn also opens something else, change “Press 🌐 key to” in Keyboard settings.")
+            .foregroundStyle(.secondary)
+            .font(.callout)
         }
       } header: {
         Text("Shortcuts")
       } footer: {
         HStack(alignment: .firstTextBaseline) {
-          Text("Press once to start, again to finish. Esc cancels.")
+          Text("Press to start and finish, or hold to speak. Esc cancels.")
             .foregroundStyle(.secondary)
           Spacer()
           Button("Restore Defaults") {
             shortcutError = nil
-            settings.restoreShortcutDefaults()
+            settings.restoreDefaultBindings()
           }
-          .disabled(
-            settings.dictateShortcut == .dictateDefault
-              && settings.translateShortcut == .translateDefault
-          )
+          .disabled(settings.hasDefaultBindings)
         }
       }
 
@@ -159,15 +149,29 @@ struct SettingsView: View {
       }
     }
     .formStyle(.grouped)
+    .onAppear {
+      keyRecorder.onActiveChange = { [weak model] active in
+        if active { shortcutError = nil }
+        model?.setShortcutsSuspended(active)
+      }
+    }
+    .onDisappear { keyRecorder.stop() }
   }
 
-  private func setShortcut(_ candidate: AppShortcut, other: AppShortcut, apply: () -> Void) {
-    guard candidate != other else {
-      shortcutError = "Dictate and Translate need different shortcuts."
-      return
+  private var functionKeyHasSystemAction: Bool {
+    // 0 is "Do Nothing". macOS leaves the value unset until the user chooses an action.
+    let action = UserDefaults(suiteName: "com.apple.HIToolbox")?.object(forKey: "AppleFnUsageType")
+    guard action as? Int != 0 else { return false }
+    return (settings.dictateBindings + settings.translateBindings).contains {
+      $0.trigger == .modifier(.function)
     }
-    shortcutError = nil
-    apply()
+  }
+
+  private func addBinding(_ trigger: KeyTrigger, to mode: SessionMode) {
+    let binding = KeyBinding(trigger: trigger, behavior: trigger.defaultBehavior)
+    shortcutError = settings.addBinding(binding, to: mode).map {
+      "\(binding.trigger.displayName) is already used for \($0.title)."
+    }
   }
 
   private var languageModel: some View {

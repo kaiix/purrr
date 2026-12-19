@@ -14,8 +14,10 @@ struct MenuBarView: View {
       Divider()
     }
 
-    modeButton(.dictate, shortcut: settings.dictateShortcut)
-    modeButton(.translate, shortcut: settings.translateShortcut)
+    modeButton(
+      .dictate, shortcut: settings.dictateBindings.lazy.compactMap(\.trigger.shortcut).first)
+    modeButton(
+      .translate, shortcut: settings.translateBindings.lazy.compactMap(\.trigger.shortcut).first)
     if [.recording, .recognizing, .processing].contains(model.phase) {
       Button("Cancel") {
         model.cancel()
@@ -47,7 +49,7 @@ struct MenuBarView: View {
   }
 
   @ViewBuilder
-  private func modeButton(_ mode: SessionMode, shortcut: AppShortcut) -> some View {
+  private func modeButton(_ mode: SessionMode, shortcut: AppShortcut?) -> some View {
     let isRecordingMode = model.phase == .recording && model.activeMode == mode
     let needsLLM = mode == .translate && !settings.llmEnabled
     let button = Button {
@@ -57,7 +59,7 @@ struct MenuBarView: View {
     }
     .disabled(needsLLM || (model.phase.isActive && !isRecordingMode))
 
-    if let key = shortcut.keyEquivalent {
+    if let shortcut, let key = shortcut.keyEquivalent {
       button.keyboardShortcut(key, modifiers: shortcut.modifiers.eventModifiers)
     } else {
       button

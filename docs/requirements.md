@@ -107,16 +107,18 @@ Pressing `Escape` during an active recording cancels the session. `Escape`, or t
 
 ## 7. Keyboard Shortcuts and Recording Limit
 
-Purrr uses two independent toggle shortcuts:
+Each mode has its own list of up to three bindings. A binding is a key combination, a function key, or a lone modifier (either side of Control, Option, Shift, or Command, or Fn). Each binding has a behavior the user can choose: **Press** toggles recording, and **Hold** records until release. New lone modifiers default to Hold and other keys to Press. One key must not do both, because telling them apart by timing can end a recording early or leave it running after a short hold. The defaults are:
 
-- Dictate default: `Option-Space`.
-- Translate default: `Option-Shift-Space`.
+- Dictate default: `Option-Space` with Press, and `Fn` with Hold. macOS may also act on a tap of Fn, so Settings must point to that system setting whenever Fn is bound and has a system action.
+- Translate default: `Option-Shift-Space` with Press.
 
-Pressing a shortcut while idle starts that mode. Pressing the same shortcut again stops recording and starts finalization. Purrr v1 does not require push-to-talk behavior.
+Pressing a shortcut while idle starts that mode. Pressing the same shortcut again stops recording and starts finalization.
+
+Because lone modifiers are also used in combinations, a press counts only if no other key or click interrupts it. Until a bound modifier is released or has been held alone for 350 ms, Purrr must keep any audio in memory only. If the press is interrupted, or is too short for a Hold binding, Purrr must discard the audio without contacting the speech service, showing the bar, or creating a history entry. Otherwise the session includes the audio captured since the key went down. Lone modifiers and Hold require Accessibility because Carbon hot keys report neither; without it, a combination set to Hold works as Press. Modifiers must keep working normally in other applications.
 
 While one mode is recording, pressing the other mode's shortcut has no effect. Purrr must not switch modes or start a second session.
 
-Both shortcuts are customizable in Settings. Purrr must prevent the same shortcut from being assigned to both modes, reject unsupported modifier-only combinations, and provide an action to restore the defaults. New shortcut assignments should take effect without restarting the application.
+Bindings are customizable in Settings. Purrr must prevent the same keys from being assigned twice, ignore existing bindings while a new one is being recorded, and provide an action to restore the defaults. New shortcut assignments should take effect without restarting the application.
 
 Purrr must consume a recognized shortcut before the foreground application receives it. If another application has already registered the same global shortcut, Purrr uses an Accessibility-authorized active HID event tap. Carbon hot-key registration remains the lower-permission fallback when no conflict exists.
 

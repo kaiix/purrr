@@ -12,8 +12,11 @@ final class AppSettings: ObservableObject {
     static let translateInstructions = "llmTranslateInstructions"
     static let translatePrompt = "llmTranslatePrompt"
     static let targetLanguage = "targetLanguage"
-    static let dictateShortcut = "dictateShortcut"
-    static let translateShortcut = "translateShortcut"
+    static let dictateBindings = "dictateBindings"
+    static let translateBindings = "translateBindings"
+    // Each mode had exactly one shortcut before it had a list of bindings.
+    static let legacyDictateShortcut = "dictateShortcut"
+    static let legacyTranslateShortcut = "translateShortcut"
     static let apiKey = "llm-api-key"
   }
 
@@ -71,12 +74,20 @@ final class AppSettings: ObservableObject {
     didSet { defaults.set(targetLanguage.rawValue, forKey: Key.targetLanguage) }
   }
 
-  @Published var dictateShortcut: AppShortcut {
-    didSet { save(dictateShortcut, key: Key.dictateShortcut) }
+  static let defaultDictateBindings: [KeyBinding] = [
+    KeyBinding(trigger: .combination(.dictateDefault), behavior: .press),
+    KeyBinding(trigger: .modifier(.function), behavior: .hold),
+  ]
+  static let defaultTranslateBindings: [KeyBinding] = [
+    KeyBinding(trigger: .combination(.translateDefault), behavior: .press)
+  ]
+
+  @Published var dictateBindings: [KeyBinding] {
+    didSet { save(dictateBindings, key: Key.dictateBindings) }
   }
 
-  @Published var translateShortcut: AppShortcut {
-    didSet { save(translateShortcut, key: Key.translateShortcut) }
+  @Published var translateBindings: [KeyBinding] {
+    didSet { save(translateBindings, key: Key.translateBindings) }
   }
 
   init(defaults: UserDefaults = .standard, apiKey: String? = nil) {
@@ -117,18 +128,14 @@ final class AppSettings: ObservableObject {
       TranslationLanguage(
         rawValue: defaults.string(forKey: Key.targetLanguage) ?? ""
       ) ?? .english
-    dictateShortcut =
-      Self.load(
-        AppShortcut.self,
-        key: Key.dictateShortcut,
-        defaults: defaults
-      ) ?? .dictateDefault
-    translateShortcut =
-      Self.load(
-        AppShortcut.self,
-        key: Key.translateShortcut,
-        defaults: defaults
-      ) ?? .translateDefault
+    dictateBindings =
+      Self.loadBindings(
+        key: Key.dictateBindings, legacyKey: Key.legacyDictateShortcut, defaults: defaults
+      ) ?? Self.defaultDictateBindings
+    translateBindings =
+      Self.loadBindings(
+        key: Key.translateBindings, legacyKey: Key.legacyTranslateShortcut, defaults: defaults
+      ) ?? Self.defaultTranslateBindings
     if dictateInstructions != savedDictateInstructions {
       save(dictateInstructions, key: Key.dictateInstructions)
     }
@@ -152,9 +159,33 @@ final class AppSettings: ObservableObject {
     return !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
 
-  func restoreShortcutDefaults() {
-    dictateShortcut = .dictateDefault
-    translateShortcut = .translateDefault
+  func bindings(for mode: SessionMode) -> [KeyBinding] {
+    mode == .dictate ? dictateBindings : translateBindings
+  }
+
+  /// Adds a binding unless a mode already uses the same keys. Returns that mode if so.
+  @discardableResult
+  func addBinding(_ binding: KeyBinding, to mode: SessionMode) -> SessionMode? {
+    if let user = SessionMode.allCases.first(where: { candidate in
+      bindings(for: candidate).contains { $0.trigger.conflicts(with: binding.trigger) }
+    }) {
+      return user
+    }
+    switch mode {
+    case .dictate: dictateBindings.append(binding)
+    case .translate: translateBindings.append(binding)
+    }
+    return nil
+  }
+
+  var hasDefaultBindings: Bool {
+    dictateBindings == Self.defaultDictateBindings
+      && translateBindings == Self.defaultTranslateBindings
+  }
+
+  func restoreDefaultBindings() {
+    dictateBindings = Self.defaultDictateBindings
+    translateBindings = Self.defaultTranslateBindings
   }
 
   func restoreDictatePrompt() {
@@ -168,6 +199,15 @@ final class AppSettings: ObservableObject {
   private func save<T: Encodable>(_ value: T, key: String) {
     guard let data = try? encoder.encode(value) else { return }
     defaults.set(data, forKey: key)
+  }
+
+  private static func loadBindings(
+    key: String, legacyKey: String, defaults: UserDefaults
+  ) -> [KeyBinding]? {
+    load([KeyBinding].self, key: key, defaults: defaults)
+      ?? load(AppShortcut.self, key: legacyKey, defaults: defaults).map {
+        [KeyBinding(trigger: .combination($0), behavior: .press)]
+      }
   }
 
   private static func load<T: Decodable>(

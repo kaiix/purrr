@@ -58,9 +58,10 @@ components:
     rounded: "{rounded.circular}"
     height: "28px"
     width: "28px"
-  shortcut-recorder:
+  key-binding-chip:
     typography: "{typography.shortcut}"
-    width: "112px"
+    rounded: "6px"
+    height: "24px"
   grouped-field:
     textColor: "{colors.text-primary}"
     typography: "{typography.body}"
@@ -191,9 +192,9 @@ The app icon places the mark in fixed Purrr Blue (`{colors.brand-mark}`) on a re
 
 State glyphs combine an SF Symbol, a semantic fill, and a textual status. Active recording uses the current mode symbol on System Accent; success and failure use their semantic status colors. The compact circular silhouette remains constant while symbol and color change.
 
-### Shortcut Recorder
+### Key Bindings
 
-The shortcut recorder is a native bordered button with a rounded system label and stable minimum width. Recording state uses explicit prompt text plus the system accent, and Escape exits capture.
+Each mode's keys share its row, right aligned, as compact chips on a quaternary fill. A chip starts with its behavior in secondary text, **Press** or **Hold**, which opens a menu to change it, then shows the key in the rounded shortcut style and a remove button. Chips that do not fit beside the mode name move to a line below it. A bordered plus button adds a key. While recording, the plus becomes a bordered button with explicit prompt text and the system accent, and Escape exits capture.
 
 ### Settings Tabs
 

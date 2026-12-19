@@ -51,10 +51,10 @@ Scripts/package_app.sh
 2. In Settings, choose **Request Access** for Microphone and approve the macOS prompt.
 3. Grant Accessibility permission for automatic text insertion and global shortcuts.
 4. To use text cleanup or translation, enable LLM processing, enter an OpenAI-compatible Base URL and API key, and load and select a model. For Translate, choose English or Simplified Chinese as the target language. You can also edit the Dictate and Translate prompts.
-5. Press `Option-Space` to start Dictate and press it again to finish.
+5. Press `Option-Space` to start Dictate and press it again to finish, or hold `Fn` while you speak.
 6. Press `Option-Shift-Space` to start Translate and press it again to finish.
 
-Both shortcuts are customizable in Settings. Press `Escape` to cancel recording. Recordings are limited to nine minutes.
+Both shortcuts are customizable in Settings, and each mode can have up to three. A key can be a combination, a function key, or a single modifier such as Right Option, and each one is set either to press to start and finish, or to hold while you speak. Press `Escape` to cancel recording. Recordings are limited to nine minutes.
 
 LLM processing is off by default. With it off, Dictate returns the original transcript and Translate is unavailable.
 

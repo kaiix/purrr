@@ -33,8 +33,8 @@ Purrr combines shortcut-first voice input, Doubao IME recognition, optional brin
 - macOS 14 or later on Apple Silicon only.
 - Source-only distribution with local builds; no Mac App Store distribution.
 - Dictate and Translate only; no general voice assistant.
-- Default shortcuts are `Option-Space` for Dictate and `Option-Shift-Space` for Translate; both are customizable.
-- A shortcut toggles recording. `Escape` cancels an active session.
+- Default shortcuts are `Option-Space` or holding `Fn` for Dictate, and `Option-Shift-Space` for Translate; both are customizable, and each mode accepts up to three bindings.
+- Each binding is set either to toggle recording when pressed or to record while held. A binding is a combination, a function key, or a lone modifier. `Escape` cancels an active session.
 - A recording may last up to nine minutes, with a visible countdown during the final minute.
 - The first speech engine is the unofficial Doubao IME protocol, not the public Volcengine ASR API.
 - The language model uses a user-provided key with a non-streaming OpenAI-compatible Chat Completions endpoint.
