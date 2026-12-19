@@ -294,5 +294,5 @@ struct AudioRecording {
 struct CapturedDestination {
   let processIdentifier: pid_t
   let bundleIdentifier: String?
-  let focusedElement: AXUIElement?
+  var focusedElement: AXUIElement?
 }

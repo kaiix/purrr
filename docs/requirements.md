@@ -285,6 +285,7 @@ Purrr must capture the destination application when recording starts and validat
 - The floating bar must not steal focus.
 - If the original destination remains safe, Purrr pastes the final text into it.
 - If focus moved to another application, Purrr must not paste into the new application.
+- If an Electron app exposes no focused element at the start, Purrr may enable its accessibility tree and identify the element during the session, but only while the application and window are unchanged and the user has not clicked or typed. A matching window alone never permits a paste, because one window can hold several conversations.
 - When automatic delivery is unsafe or fails, Purrr copies the result to the clipboard and shows a clear status.
 - Clipboard-based delivery should preserve and restore the previous clipboard value when practical.
 - Accessibility permission is required for paste automation.

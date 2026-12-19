@@ -55,6 +55,7 @@ final class AppModel: ObservableObject {
   private let submittedTextObserver = SubmittedTextObserver()
   private let windows = AppWindowCoordinator()
   private var destination: CapturedDestination?
+  private var destinationRecoveryTask: Task<Void, Never>?
   private var activeTargetLanguage: TranslationLanguage?
   private var isStartingSession = false
   private var currentSessionID: UInt64 = 0
@@ -115,10 +116,13 @@ final class AppModel: ObservableObject {
       }
     }
     let submittedTextObserver = self.submittedTextObserver
-    shortcuts.onKeyDown = { [weak submittedTextObserver] event in
+    let delivery = self.delivery
+    shortcuts.onKeyDown = { [weak submittedTextObserver, weak delivery] event in
+      delivery?.handleUserInteraction()
       submittedTextObserver?.handleKeyDown(event)
     }
-    shortcuts.onPointerDown = { [weak submittedTextObserver] location in
+    shortcuts.onPointerDown = { [weak submittedTextObserver, weak delivery] location in
+      delivery?.handleUserInteraction()
       submittedTextObserver?.handlePointerDown(at: location)
     }
     submittedTextObserver.onUpdate = { [weak self] id, outcome in
@@ -503,6 +507,7 @@ final class AppModel: ObservableObject {
     phase = .recording
     sessionStartedAt = Date()
     startClock()
+    startDestinationRecovery()
     installEscapeMonitor()
     let panel = panelController
     let panelPreparedAt = ProcessInfo.processInfo.systemUptime
@@ -513,6 +518,19 @@ final class AppModel: ObservableObject {
     Self.startupLogger.info(
       "Recording startup (ms): dispatch=\((beganAt - triggeredAt) * 1_000, format: .fixed(precision: 1)) capture=\((capturedAt - beganAt) * 1_000, format: .fixed(precision: 1)) permission=\((permittedAt - capturedAt) * 1_000, format: .fixed(precision: 1)) speechSetup=\((speechStartedAt - permittedAt) * 1_000, format: .fixed(precision: 1)) audio=\((audioStartedAt - speechStartedAt) * 1_000, format: .fixed(precision: 1)) ui=\((panelPreparedAt - audioStartedAt) * 1_000, format: .fixed(precision: 1)) present=\((presentedAt - panelPreparedAt) * 1_000, format: .fixed(precision: 1)) total=\((presentedAt - triggeredAt) * 1_000, format: .fixed(precision: 1))"
     )
+  }
+
+  private func startDestinationRecovery() {
+    destinationRecoveryTask?.cancel()
+    destinationRecoveryTask = nil
+    guard destination != nil, destination?.focusedElement == nil else { return }
+    let sessionID = currentSessionID
+    destinationRecoveryTask = Task { [weak self, delivery] in
+      guard let element = await delivery.recoverFocusedElement(),
+        !Task.isCancelled, let self, self.currentSessionID == sessionID
+      else { return }
+      self.destination?.focusedElement = element
+    }
   }
 
   private func stopRecording() {
@@ -614,6 +632,7 @@ final class AppModel: ObservableObject {
       return
     }
 
+    destinationRecoveryTask?.cancel()
     phase = .delivering
     statusMessage = "Returning to the original app"
     let preparedObservation = submittedTextObserver.prepare(
@@ -760,6 +779,8 @@ final class AppModel: ObservableObject {
     pendingRetryID = nil
     failureAction = nil
     isStripHovered = false
+    destinationRecoveryTask?.cancel()
+    destinationRecoveryTask = nil
     destination = nil
     audioLevel = 0
     if let escapeMonitor {

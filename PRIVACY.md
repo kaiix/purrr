@@ -32,6 +32,8 @@ Expired history is cleaned up on launch and every 30 minutes while the app is ru
 
 Purrr uses Accessibility to intercept its shortcuts, capture the focused typing destination, and simulate paste. It checks that the originating app and focused element still match before inserting text; otherwise it leaves the result on the clipboard for manual paste.
 
+Electron apps such as Slack hide their text fields from Accessibility by default. When you start a session in one, Purrr asks that app to expose them and identifies the field shortly afterwards, unless you click, type, or switch windows first. The setting stays on in that app until it quits, is visible to other apps with Accessibility permission, and can slightly increase the app's resource use.
+
 While recording, strip visibility recovery reads Window Server metadata for Purrr's own strip window only. It does not capture screenshots or read other applications' contents, and it sends no window metadata to a remote service.
 
 Insertion temporarily writes the result to the system clipboard. After a paste attempt, Purrr restores the previous plain-text clipboard value when one existed and the clipboard has not changed. It does not preserve all clipboard formats or verify that the destination accepted the text. Other applications or clipboard managers may observe clipboard contents. Copying from History intentionally leaves text on the clipboard.
