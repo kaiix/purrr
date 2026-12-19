@@ -10,6 +10,7 @@ Dictate includes the **English punctuation and spacing** preset. It uses English
 
 - Include Dictate's built-in preset, disabled by default, without modifying existing base prompts or enabling behavior during migration.
 - Preserve all existing Dictate entries, including their IDs, edits, order, and enabled states. Initialize Translate with an empty list; never copy Dictate custom entries into it.
+- When updating the stock Dictate preset, upgrade only entries with its built-in ID and an exact previous stock prompt. Persist the new prompt without changing the name, enabled state, or order. Preserve user-edited prompts and custom copies.
 - Remove an unchanged legacy Translate English punctuation preset from saved settings, whether enabled or disabled. Preserve edited legacy presets as ordinary custom entries and persist the migration. Leave unrelated custom entries untouched.
 - Allow multiple custom instructions. Persist their names, prompt text, enabled state, and displayed order locally.
 - Each item has its own toggle and an editor for its underlying instructions. Disabling an item retains its edits.
@@ -31,6 +32,8 @@ Keep source text and vocabulary as structured, untrusted data. Additional instru
 When the Dictate base prompt is blank, allow only the requested additional transformations and eligible vocabulary spelling corrections. Do not silently restore default polishing. If the Dictate base prompt, effective additional instructions, and eligible vocabulary are all empty, return the raw transcript without a model request. A blank Translate base still requires translation into the selected language, with that mode's enabled additional instructions. When LLM processing is disabled, Dictate still returns raw ASR and additional instructions are inactive; Translate still requires an enabled, configured LLM.
 
 This feature does not change the existing vocabulary disambiguation rules, add a separate correction pass, or introduce provider-specific options.
+
+The English punctuation preset applies formatting after the base editing task and checks every prose sentence before returning. Its final check is part of the same model request, not a separate processing pass. Live regression results and the known model-output literal-escaping limitation are documented in [English punctuation regression](../research/english-punctuation-regression-2026-10-20.md).
 
 ## Verification
 

@@ -87,10 +87,18 @@ final class AppSettings: ObservableObject {
     model = defaults.string(forKey: Key.model) ?? ""
     dictatePrompt = defaults.string(forKey: Key.dictatePrompt) ?? Self.defaultDictatePrompt
     translatePrompt = defaults.string(forKey: Key.translatePrompt) ?? Self.defaultTranslatePrompt
-    dictateInstructions =
+    let savedDictateInstructions =
       Self.load(
         [AdditionalInstruction].self, key: Key.dictateInstructions, defaults: defaults
       ) ?? [.englishPunctuation]
+    dictateInstructions = savedDictateInstructions.map { instruction in
+      guard instruction.id == AdditionalInstruction.englishPunctuation.id,
+        instruction.prompt == AdditionalInstruction.previousEnglishPunctuationPrompt
+      else { return instruction }
+      var upgraded = instruction
+      upgraded.prompt = AdditionalInstruction.englishPunctuation.prompt
+      return upgraded
+    }
     let savedTranslateInstructions =
       Self.load(
         [AdditionalInstruction].self, key: Key.translateInstructions, defaults: defaults
@@ -121,6 +129,9 @@ final class AppSettings: ObservableObject {
         key: Key.translateShortcut,
         defaults: defaults
       ) ?? .translateDefault
+    if dictateInstructions != savedDictateInstructions {
+      save(dictateInstructions, key: Key.dictateInstructions)
+    }
     if translateInstructions != savedTranslateInstructions {
       save(translateInstructions, key: Key.translateInstructions)
     }

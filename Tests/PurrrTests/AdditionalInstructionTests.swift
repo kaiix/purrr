@@ -5,6 +5,51 @@ import XCTest
 
 final class AdditionalInstructionTests: XCTestCase {
   @MainActor
+  func testPunctuationPresetUpgradePreservesCustomEditsAndEnabledState() throws {
+    let suite = "PunctuationPresetUpgradeTests-\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    // Persisted text from the previous release, independent of the current preset constant.
+    let previousPrompt = """
+      Use English punctuation and English-style spacing in prose, even when the text is Chinese. Use ASCII commas, periods, question marks, exclamation marks, colons, semicolons, parentheses, straight quotation marks, and apostrophes instead of their full-width or curly equivalents. Use one space after prose punctuation when more text follows, including between Chinese sentences, and no space before it. Keep opening parentheses and opening quotes attached to their contents. Do not insert spaces between Chinese characters or split words. Preserve paragraphs and list structure.
+
+      For example, 你好，世界。你今天好吗？ becomes 你好, 世界. 你今天好吗?
+
+      Preserve literal code, URLs, file paths, numbers, identifiers, exact labels, and canonical names, including their internal punctuation and spacing. This instruction controls punctuation and spacing only; the base task still governs wording and polishing. Do not translate the text or introduce different sentence boundaries just to change punctuation style.
+      """
+    let custom = AdditionalInstruction(
+      id: "custom-item", name: "My copy", prompt: previousPrompt, isEnabled: true)
+    let translate = AdditionalInstruction(
+      id: "translation", name: "My translation rule", prompt: "Keep my tone.", isEnabled: true)
+    defaults.set(try JSONEncoder().encode([translate]), forKey: "llmTranslateInstructions")
+    defaults.set("My base prompt", forKey: "llmDictatePrompt")
+    for enabled in [false, true] {
+      let old = AdditionalInstruction(
+        id: "english-punctuation-and-spacing", name: "My preset name", prompt: previousPrompt,
+        isEnabled: enabled)
+      defaults.set(try JSONEncoder().encode([custom, old]), forKey: "llmDictateInstructions")
+      let settings = AppSettings(defaults: defaults, apiKey: "")
+      XCTAssertEqual(settings.dictateInstructions[0], custom)
+      let upgraded = settings.dictateInstructions[1]
+      XCTAssertNotEqual(upgraded.prompt, previousPrompt)
+      XCTAssertEqual(upgraded.prompt, AdditionalInstruction.englishPunctuation.prompt)
+      XCTAssertEqual(upgraded.id, old.id)
+      XCTAssertEqual(upgraded.name, old.name)
+      XCTAssertEqual(upgraded.isEnabled, enabled)
+      XCTAssertFalse(upgraded.isModified)
+      let reloaded = AppSettings(defaults: defaults, apiKey: "")
+      XCTAssertEqual(reloaded.dictateInstructions, settings.dictateInstructions)
+      XCTAssertEqual(reloaded.dictatePrompt, "My base prompt")
+      XCTAssertEqual(reloaded.translateInstructions, [translate])
+    }
+    let edited = AdditionalInstruction(
+      id: "english-punctuation-and-spacing", name: "My edited preset",
+      prompt: previousPrompt + "\nKeep my custom requirement.", isEnabled: true)
+    defaults.set(try JSONEncoder().encode([edited]), forKey: "llmDictateInstructions")
+    XCTAssertEqual(AppSettings(defaults: defaults, apiKey: "").dictateInstructions, [edited])
+  }
+
+  @MainActor
   func testExistingDictateDataSurvivesAndTranslateEditsPersistSeparately() throws {
     let suite = "AdditionalInstructionTests-\(UUID().uuidString)"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
