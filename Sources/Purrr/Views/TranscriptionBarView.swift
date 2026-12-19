@@ -243,18 +243,11 @@ private struct VoiceWaveformView: View {
   @State private var samples = Array(repeating: CGFloat(0), count: 10)
 
   var body: some View {
-    Group {
-      if hasInput {
-        HStack(spacing: 2) {
-          ForEach(samples.indices, id: \.self) { index in
-            Capsule(style: .continuous)
-              .fill(Color.white.opacity(barOpacity(at: index)))
-              .frame(width: 2, height: barHeight(for: samples[index]))
-          }
-        }
-      } else {
-        // Do not suggest that the microphone is live until its first actual samples.
-        Capsule().fill(.white.opacity(0.55)).frame(width: 24, height: 2)
+    HStack(spacing: 2) {
+      ForEach(samples.indices, id: \.self) { index in
+        Capsule(style: .continuous)
+          .fill(Color.white.opacity(barOpacity(at: index)))
+          .frame(width: 2, height: barHeight(for: samples[index]))
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -269,8 +262,7 @@ private struct VoiceWaveformView: View {
   }
 
   private func append(_ newLevel: Double) {
-    let clamped = min(1, max(0, newLevel))
-    let normalized = clamped < 0.025 ? CGFloat(0) : CGFloat(pow(clamped, 0.75))
+    let normalized = CGFloat(newLevel)
 
     if reduceMotion {
       samples = Array(repeating: normalized, count: samples.count)
@@ -292,9 +284,10 @@ private struct VoiceWaveformView: View {
 
   private func barOpacity(at index: Int) -> Double {
     let distanceFromLatest = samples.count - index - 1
-    // Quiet bars recede; the newest stays bright as proof the microphone is live.
     let age = max(0.5, 0.96 - Double(distanceFromLatest) * 0.05)
-    return distanceFromLatest == 0 ? age : age * (0.6 + 0.4 * min(1, Double(samples[index]) * 3))
+    // Keep the same dashed baseline during startup; highlight the newest bar only once live.
+    if hasInput && distanceFromLatest == 0 { return age }
+    return age * (0.6 + 0.4 * min(1, Double(samples[index]) * 3))
   }
 }
 

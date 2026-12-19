@@ -102,7 +102,7 @@ Idle
 
 An active session may also enter `Cancelled` or `Failed`.
 
-The transcription bar should communicate these states clearly without taking keyboard focus from the destination application. Once a shortcut is confirmed, the bar appears without waiting for microphone startup. A static line changes to the live waveform only when samples arrive. Cancel takes effect immediately during startup; Finish or releasing a confirmed Hold finalizes the captured audio as soon as the microphone is ready. During recording the bar displays an audio waveform rather than recognition text. After successful delivery it displays a success state for one second and then disappears.
+The transcription bar should communicate these states clearly without taking keyboard focus from the destination application. Once a shortcut is confirmed, the bar appears without waiting for microphone startup. The waveform starts as a static dashed baseline and responds only to actual microphone samples. Cancel takes effect immediately during startup; Finish or releasing a confirmed Hold finalizes the captured audio as soon as the microphone is ready. During recording the bar displays an audio waveform rather than recognition text. After successful delivery it displays a success state for one second and then disappears.
 
 Pressing `Escape` during an active recording cancels the session. `Escape`, or the Cancel control shown when the strip is hovered, also cancels while Purrr is transcribing or processing, until insertion begins. A cancelled session with captured audio is retained as a dismissed history entry, but it does not insert partial text. Silence-only or effectively empty recordings produce no insertion.
 

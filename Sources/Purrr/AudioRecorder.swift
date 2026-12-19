@@ -195,17 +195,36 @@ final class AudioRecorder: NSObject, RecordingInput {
       if let id = self.sessionID, failed === self.session { self.onInterruption?(id) }
     }
   }
+}
 
-  static func level(of pcm: Data) -> Double {
-    pcm.withUnsafeBytes { bytes in
+/// Display only. Each recording starts sensitive to quiet speech, without a calibration delay.
+struct WaveformMeter {
+  private var gateDB = -60.0
+  private var peakDB = -60.0
+
+  mutating func level(of pcm: Data) -> Double {
+    let power = pcm.withUnsafeBytes { bytes -> Double in
       let samples = bytes.bindMemory(to: Int16.self)
       guard !samples.isEmpty else { return 0 }
       let squareSum = samples.reduce(0.0) { sum, sample in
         let value = Double(sample) / 32_768
         return sum + value * value
       }
-      return min(1, (squareSum / Double(samples.count)).squareRoot() * 5)
+      return squareSum / Double(samples.count)
     }
+    let db = power > 0 ? 10 * log10(power) : -96
+
+    // At 50 ms per reading, let steady room noise raise the gate slowly. A quiet
+    // pause restores sensitivity immediately; speech cannot push the gate past -52 dBFS.
+    gateDB = max(-60, min(-52, db + 4, gateDB + 0.3))
+    // Follow peaks instantly, then relax over roughly 300 ms, including during pauses.
+    peakDB = max(db, peakDB + 0.15 * (db - peakDB))
+    guard db > gateDB else { return 0 }
+
+    // Lift quiet syllables without flattening the waveform: an 8 dB dip from the
+    // recent peak halves the displayed amplitude even for close, loud speech.
+    let strength = 1 - pow(db / gateDB, 4)
+    return strength * exp2((db - peakDB) / 8)
   }
 }
 
@@ -218,6 +237,7 @@ final class RecordingBuffer: NSObject, AVCaptureAudioDataOutputSampleBufferDeleg
   private var pcmData = Data()
   private var deliveredCount = 0
   private var meteredCount = 0
+  private var meter = WaveformMeter()
   private var streamingSessionID: UInt64?
 
   init(onPCMChunk: ((Data) -> Void)?, onLevel: ((UInt64, Double) -> Void)?) {
@@ -260,7 +280,7 @@ final class RecordingBuffer: NSObject, AVCaptureAudioDataOutputSampleBufferDeleg
       meteredCount == 0 || pcmData.count - meteredCount >= meterSize
     else { return }
     meteredCount = pcmData.count
-    onLevel?(streamingSessionID, AudioRecorder.level(of: pcmData.suffix(meterSize)))
+    onLevel?(streamingSessionID, meter.level(of: pcmData.suffix(meterSize)))
   }
 
   private func deliverPendingAudio() {

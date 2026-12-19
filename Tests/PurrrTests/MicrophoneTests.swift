@@ -83,13 +83,37 @@ final class MicrophoneTests: XCTestCase {
     XCTAssertEqual(meters, [7])
   }
 
-  func testLevelFollowsLoudness() {
-    func pcm(_ sample: Int16) -> Data {
-      [Int16](repeating: sample, count: 1_600).withUnsafeBytes { Data($0) }
-    }
-    XCTAssertEqual(AudioRecorder.level(of: Data()), 0)
-    XCTAssertEqual(AudioRecorder.level(of: pcm(0)), 0)
-    XCTAssertEqual(AudioRecorder.level(of: pcm(3_277)), 0.5, accuracy: 0.01)
-    XCTAssertEqual(AudioRecorder.level(of: pcm(.min)), 1)
+  func testLevelFollowsLoudnessEvenForDistantSpeech() {
+    var meter = WaveformMeter()
+    XCTAssertEqual(meter.level(of: Data()), 0)
+    XCTAssertEqual(meter.level(of: pcm(0)), 0)
+    XCTAssertEqual(meter.level(of: pcm(16)), 0)  // -66 dBFS
+    let distant = meter.level(of: pcm(104))  // -50 dBFS
+    let soft = meter.level(of: pcm(328))  // -40 dBFS
+    let close = meter.level(of: pcm(3_277))  // -20 dBFS
+    XCTAssertGreaterThan(distant, 0.4, "Quiet speech should lift the bars well above silence.")
+    XCTAssertGreaterThan(soft, distant)
+    XCTAssertGreaterThan(close, soft)
+    XCTAssertLessThan(close, 1, "Leave room for louder peaks.")
+    let dip = meter.level(of: pcm(1_036))  // -30 dBFS
+    XCTAssertLessThan(dip, close * 0.65, "Loud speech should not look like a row of equal bars.")
+    XCTAssertEqual(meter.level(of: pcm(.min)), 1)
+  }
+
+  func testSteadyBackgroundSettlesAndQuietSpeechRecoversAfterALoudPeak() {
+    var meter = WaveformMeter()
+    let background = pcm(58)  // -55 dBFS
+    for _ in 0..<20 { _ = meter.level(of: background) }
+    XCTAssertEqual(meter.level(of: background), 0)
+    XCTAssertGreaterThan(meter.level(of: pcm(207)), 0.5)  // -44 dBFS
+
+    _ = meter.level(of: pcm(.max))
+    let silence = pcm(0)
+    for _ in 0..<30 { XCTAssertEqual(meter.level(of: silence), 0) }
+    XCTAssertGreaterThan(meter.level(of: pcm(104)), 0.4)
+  }
+
+  private func pcm(_ sample: Int16) -> Data {
+    [Int16](repeating: sample, count: 800).withUnsafeBytes { Data($0) }
   }
 }
