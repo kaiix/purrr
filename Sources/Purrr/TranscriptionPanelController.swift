@@ -4,10 +4,11 @@ import SwiftUI
 
 @MainActor
 final class TranscriptionPanelController {
-  private let panel: NSPanel
-  private let shadow = CapsuleShadowPanel(capsuleSize: TranscriptionBarLayout.stripSize)
+  private var panel: NSPanel
+  private var shadow = CapsuleShadowPanel(capsuleSize: TranscriptionBarLayout.stripSize)
   private let readWindowServerVisibility: (NSWindow) -> Bool?
   private var lastVisibilityCheckAt: TimeInterval?
+  private var didRetryMissingWindow = false
   private static let logger = Logger(
     subsystem: "io.github.kaiix.purrr", category: "TranscriptionPanel")
 
@@ -23,16 +24,19 @@ final class TranscriptionPanelController {
     windowServerVisibility: ((NSWindow) -> Bool?)? = nil
   ) {
     readWindowServerVisibility = windowServerVisibility ?? Self.windowServerVisibility
+    self.panel = Self.makePanel(contentView: contentView, existing: panel)
+  }
+
+  private static func makePanel(contentView: NSView, existing: NSPanel? = nil) -> NSPanel {
     let panelSize = TranscriptionBarLayout.panelSize
-    self.panel =
-      panel
+    let panel =
+      existing
       ?? NSPanel(
         contentRect: NSRect(origin: .zero, size: panelSize),
         styleMask: [.borderless, .nonactivatingPanel],
         backing: .buffered,
         defer: true
       )
-    let panel = self.panel
     panel.level = .floating
     panel.isOpaque = false
     panel.backgroundColor = .clear
@@ -49,6 +53,7 @@ final class TranscriptionPanelController {
     panel.contentView = contentView
     panel.contentMinSize = panelSize
     panel.contentMaxSize = panelSize
+    return panel
   }
 
   func show() {
@@ -67,6 +72,7 @@ final class TranscriptionPanelController {
 
   func hide() {
     lastVisibilityCheckAt = nil
+    didRetryMissingWindow = false
     panel.orderOut(nil)
     shadow.orderOut(nil)
     Self.logger.info("Hid transcription panel")
@@ -74,6 +80,7 @@ final class TranscriptionPanelController {
 
   func ensureVisibleWhileRecording(now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
     if !panel.isVisible || panel.alphaValue < 1 {
+      didRetryMissingWindow = false
       Self.logger.notice("Restoring an ordered-out or transparent transcription panel")
       show()
       return
@@ -86,6 +93,8 @@ final class TranscriptionPanelController {
     let onActiveSpace = panel.isOnActiveSpace
     let occluded = !panel.occlusionState.contains(.visible)
     let serverVisible = readWindowServerVisibility(panel)
+    let needsRecreation = serverVisible == false && didRetryMissingWindow
+    didRetryMissingWindow = serverVisible == false
     // Occlusion is not a missing window: it may be covered or its native flags may
     // still be settling after presentation. Prefer the Window Server's onscreen state.
     let inactiveSpaceWithoutServerEvidence = serverVisible == nil && !onActiveSpace
@@ -95,7 +104,20 @@ final class TranscriptionPanelController {
     Self.logger.notice(
       "Restoring transcription panel: ordered=\(self.panel.isVisible) activeSpace=\(onActiveSpace) occluded=\(occluded) onScreen=\(onScreen) serverVisible=\(String(describing: serverVisible), privacy: .public)"
     )
-    // Reorder in place. Hiding first can turn a harmless flag discrepancy into a flash.
+    // A stale Space association can survive both reordering and an order-out/in cycle.
+    // Replace the native windows after two server-confirmed misses, a second apart.
+    // Native occlusion or unknown server state must never trigger this fallback.
+    if needsRecreation, let contentView = panel.contentView {
+      let oldWindowNumber = panel.windowNumber
+      panel.removeChildWindow(shadow)
+      shadow.close()
+      panel.contentView = nil
+      panel.close()
+      panel = Self.makePanel(contentView: contentView)
+      shadow = CapsuleShadowPanel(capsuleSize: TranscriptionBarLayout.stripSize)
+      didRetryMissingWindow = false
+      Self.logger.notice("Recreated missing transcription panel: previousWindow=\(oldWindowNumber)")
+    }
     show()
   }
 
@@ -140,6 +162,7 @@ final class CapsuleShadowPanel: NSPanel {
     isOpaque = false
     backgroundColor = .clear
     hasShadow = false
+    isReleasedWhenClosed = false
     ignoresMouseEvents = true
     hidesOnDeactivate = false
     level = .floating

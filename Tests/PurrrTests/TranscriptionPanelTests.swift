@@ -50,7 +50,7 @@ final class TranscriptionPanelTests: XCTestCase {
   }
 
   @MainActor
-  func testRecordingRecoversMissingWindowWithoutHidingItFirst() {
+  func testFirstMissingWindowRetryDoesNotHideItFirst() {
     _ = NSApplication.shared
     let panel = VisibilityPanel(
       contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
@@ -66,10 +66,52 @@ final class TranscriptionPanelTests: XCTestCase {
     controller.ensureVisibleWhileRecording(now: 100)
     XCTAssertTrue(panel.isOnActiveSpace)
 
-    panel.simulatesOcclusion = true
-    controller.ensureVisibleWhileRecording(now: 102)
-    XCTAssertTrue(panel.occlusionState.contains(.visible))
     XCTAssertEqual(panel.orderOutCount, 0)
+  }
+
+  @MainActor
+  func testPersistentSpaceLossRecreatesWindowsButPreservesContentAndFocus() throws {
+    _ = NSApplication.shared
+    let panel = VisibilityPanel(
+      contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+      backing: .buffered, defer: false)
+    let content = NSView()
+    let controller = TranscriptionPanelController(
+      contentView: content, panel: panel,
+      windowServerVisibility: { $0 !== panel })
+    defer { controller.hide() }
+    controller.show()
+    let shadow = try XCTUnwrap(panel.childWindows?.first)
+    panel.simulatesInactiveSpace = true
+    panel.keepsInactive = true
+
+    controller.ensureVisibleWhileRecording(now: 100)
+    XCTAssertFalse(panel.isOnActiveSpace)
+    XCTAssertEqual(panel.orderOutCount, 0)
+    controller.ensureVisibleWhileRecording(now: 100.9)
+    XCTAssertEqual(panel.orderOutCount, 0)
+
+    controller.ensureVisibleWhileRecording(now: 101)
+    let replacement = try XCTUnwrap(content.window)
+    XCTAssertFalse(replacement === panel)
+    XCTAssertFalse(panel.isVisible)
+    XCTAssertNil(panel.contentView)
+    XCTAssertTrue(panel.childWindows?.isEmpty ?? true)
+    XCTAssertFalse(shadow.isVisible)
+    XCTAssertTrue(replacement.isVisible)
+    XCTAssertTrue(replacement.contentView === content)
+    XCTAssertEqual(replacement.alphaValue, 1)
+    XCTAssertFalse(replacement.isKeyWindow)
+    XCTAssertFalse(replacement.canBecomeKey)
+    let replacementShadow = try XCTUnwrap(replacement.childWindows?.first)
+    XCTAssertFalse(replacementShadow === shadow)
+    XCTAssertTrue(replacementShadow.isVisible)
+
+    controller.ensureVisibleWhileRecording(now: 102)
+    XCTAssertTrue(content.window === replacement)
+    controller.hide()
+    XCTAssertFalse(replacement.isVisible)
+    XCTAssertFalse(replacementShadow.isVisible)
   }
 
   @MainActor
@@ -103,8 +145,14 @@ final class TranscriptionPanelTests: XCTestCase {
     let panel = VisibilityPanel(
       contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
       backing: .buffered, defer: false)
+    let content = NSView()
+    var serverQueries = 0
     let controller = TranscriptionPanelController(
-      contentView: NSView(), panel: panel, windowServerVisibility: { _ in false })
+      contentView: content, panel: panel,
+      windowServerVisibility: { _ in
+        serverQueries += 1
+        return false
+      })
     defer { controller.hide() }
     controller.show()
     let initialCount = panel.presentationCount
@@ -113,9 +161,38 @@ final class TranscriptionPanelTests: XCTestCase {
     controller.ensureVisibleWhileRecording(now: 100.1)
     controller.ensureVisibleWhileRecording(now: 100.9)
     XCTAssertEqual(panel.presentationCount, initialCount + 1)
+    XCTAssertEqual(serverQueries, 1)
     controller.ensureVisibleWhileRecording(now: 101)
-    XCTAssertEqual(panel.presentationCount, initialCount + 2)
-    XCTAssertEqual(panel.orderOutCount, 0)
+    let replacement = content.window
+    XCTAssertFalse(replacement === panel)
+    XCTAssertEqual(serverQueries, 2)
+    controller.ensureVisibleWhileRecording(now: 101.1)
+    XCTAssertTrue(content.window === replacement)
+    XCTAssertEqual(serverQueries, 2)
+  }
+
+  @MainActor
+  func testMissingWindowConfirmationDoesNotSurviveVisibilityUncertaintyOrANewSession() {
+    _ = NSApplication.shared
+    let panel = VisibilityPanel(
+      contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+      backing: .buffered, defer: false)
+    var serverVisible: Bool? = false
+    let controller = TranscriptionPanelController(
+      contentView: NSView(), panel: panel, windowServerVisibility: { _ in serverVisible })
+    defer { controller.hide() }
+    controller.show()
+
+    let observations: [Bool?] = [false, true, false, nil, false]
+    for (index, observation) in observations.enumerated() {
+      serverVisible = observation
+      controller.ensureVisibleWhileRecording(now: 100 + Double(index))
+      XCTAssertEqual(panel.orderOutCount, 0)
+    }
+    controller.hide()
+    controller.show()
+    controller.ensureVisibleWhileRecording(now: 105)
+    XCTAssertEqual(panel.orderOutCount, 1, "The new session must start with an in-place retry.")
   }
 
   @MainActor
@@ -185,6 +262,7 @@ private final class VisibilityPanel: NSPanel {
   var presentationCount = 0
   var simulatesOrderedIn = false
   var orderOutCount = 0
+  var keepsInactive = false
 
   var actuallyOrderedIn: Bool { super.isVisible }
   override var isVisible: Bool { simulatesOrderedIn || super.isVisible }
@@ -197,7 +275,7 @@ private final class VisibilityPanel: NSPanel {
   override func orderFrontRegardless() {
     super.orderFrontRegardless()
     presentationCount += 1
-    simulatesInactiveSpace = false
+    if !keepsInactive { simulatesInactiveSpace = false }
     if !keepsOccluded { simulatesOcclusion = false }
   }
 
