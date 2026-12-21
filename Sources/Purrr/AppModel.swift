@@ -511,16 +511,19 @@ final class AppModel: ObservableObject {
     }
   }
 
-  func refreshLLMModels() {
+  // Loaded models only suggest names: a model typed by hand is kept even when the provider
+  // cannot list models or lists others, because many OpenAI-compatible APIs have no /models.
+  @discardableResult
+  func refreshLLMModels() -> Task<Void, Never>? {
     guard settings.hasLLMCredentials else {
       modelListStatus = .failed("Add a base URL and API key first.")
-      return
+      return nil
     }
 
     modelListStatus = .loading
     let baseURL = settings.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
     let apiKey = settings.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-    Task {
+    return Task {
       do {
         let models = try await textProcessor.listModels(baseURL: baseURL, apiKey: apiKey)
         guard !models.isEmpty else {
@@ -529,13 +532,13 @@ final class AppModel: ObservableObject {
           return
         }
         availableLLMModels = models
-        if !models.contains(settings.model) {
+        if settings.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
           settings.model = models[0]
         }
         modelListStatus = .loaded
       } catch {
         availableLLMModels = []
-        modelListStatus = .failed(error.localizedDescription)
+        modelListStatus = .failed("Couldn't load models. \(error.localizedDescription)")
       }
     }
   }
@@ -544,7 +547,6 @@ final class AppModel: ObservableObject {
     availableLLMModels = []
     modelListStatus = .idle
     connectionTestStatus = .idle
-    settings.model = ""
   }
 
   func requestAccessibilityPermission() {

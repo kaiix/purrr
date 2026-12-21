@@ -265,16 +265,35 @@ struct SettingsView: View {
           Text("Model")
             .font(.subheadline.weight(.medium))
           HStack(spacing: 8) {
-            Picker("Model", selection: $settings.model) {
-              if !settings.model.isEmpty && !model.availableLLMModels.contains(settings.model) {
-                Text(settings.model).tag(settings.model)
-              }
-              ForEach(model.availableLLMModels, id: \.self) { modelID in
-                Text(modelID).tag(modelID)
-              }
+            TextField(
+              text: $settings.model,
+              prompt: Text("Type or choose a model name")
+            ) {
+              EmptyView()
             }
             .labelsHidden()
-            .disabled(model.availableLLMModels.isEmpty)
+            .textFieldStyle(.roundedBorder)
+            .autocorrectionDisabled()
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if !model.availableLLMModels.isEmpty {
+              Menu {
+                Picker("Loaded models", selection: $settings.model) {
+                  ForEach(model.availableLLMModels, id: \.self) { modelID in
+                    Text(modelID).tag(modelID)
+                  }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+              } label: {
+                Image(systemName: "chevron.up.chevron.down")
+              }
+              .menuStyle(.borderlessButton)
+              .menuIndicator(.hidden)
+              .fixedSize()
+              .help("Choose a loaded model")
+              .accessibilityLabel("Choose a loaded model")
+            }
 
             Group {
               if model.availableLLMModels.isEmpty {
@@ -336,10 +355,20 @@ struct SettingsView: View {
     case (.succeeded, _):
       Label("Connected", systemImage: "checkmark.circle.fill")
         .foregroundStyle(.green)
-    case (.failed(let message), _), (.idle, .failed(let message)):
+    case (.failed(let message), _):
       Label(message, systemImage: "xmark.circle.fill")
         .foregroundStyle(.red)
         .lineLimit(3)
+    case (.idle, .failed(let message)):
+      // Many OpenAI-compatible APIs cannot list models; a typed name still works.
+      VStack(alignment: .leading, spacing: 2) {
+        Label(message, systemImage: "exclamationmark.circle.fill")
+          .foregroundStyle(.orange)
+          .lineLimit(3)
+        Text("You can still type the model name.")
+          .font(.caption)
+          .foregroundStyle(.secondary)
+      }
     case (.idle, .idle):
       Text("Add a base URL and API key to load models.")
         .foregroundStyle(.secondary)
