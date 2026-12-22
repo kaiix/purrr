@@ -16,12 +16,15 @@ struct DestinationRecovery {
 
   let processIdentifier: pid_t
   let window: AXUIElement
+  /// Whether the app agreed to expose its elements, so that waiting for one can succeed.
+  let expectsElement: Bool
   private(set) var isAbandoned = false
   private var candidate: AXUIElement?
 
-  init(processIdentifier: pid_t, window: AXUIElement) {
+  init(processIdentifier: pid_t, window: AXUIElement, expectsElement: Bool) {
     self.processIdentifier = processIdentifier
     self.window = window
+    self.expectsElement = expectsElement
   }
 
   /// A click or key press may have moved focus before the original element was known.

@@ -178,8 +178,10 @@ final class TextDeliveryService {
     if focusedElement == nil, processIdentifier != ProcessInfo.processInfo.processIdentifier,
       let window = AccessibilityReader.focusedWindow(processIdentifier: processIdentifier)
     {
-      AccessibilityReader.enableManualAccessibility(processIdentifier: processIdentifier)
-      recovery = DestinationRecovery(processIdentifier: processIdentifier, window: window)
+      recovery = DestinationRecovery(
+        processIdentifier: processIdentifier, window: window,
+        expectsElement: AccessibilityReader.enableManualAccessibility(
+          processIdentifier: processIdentifier))
     }
     return CapturedDestination(
       processIdentifier: processIdentifier,
@@ -195,8 +197,10 @@ final class TextDeliveryService {
   }
 
   /// Waits for the focused element that was unavailable to the latest `captureDestination()`.
+  /// Returns at once for an app that will not expose one, rather than querying it repeatedly.
   @MainActor
   func recoverFocusedElement() async -> AXUIElement? {
+    guard recovery?.expectsElement == true else { return nil }
     let deadline = ProcessInfo.processInfo.systemUptime + Self.recoveryDuration
     while let processIdentifier = recovery?.processIdentifier, recovery?.isAbandoned == false,
       ProcessInfo.processInfo.systemUptime < deadline

@@ -12,7 +12,7 @@ final class DestinationRecoveryTests: XCTestCase {
   private let otherComposer = AXUIElementCreateApplication(4)
 
   private func makeRecovery() -> DestinationRecovery {
-    DestinationRecovery(processIdentifier: 100, window: window)
+    DestinationRecovery(processIdentifier: 100, window: window, expectsElement: true)
   }
 
   private func snapshot(

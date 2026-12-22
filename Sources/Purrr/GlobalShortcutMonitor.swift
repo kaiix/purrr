@@ -78,13 +78,15 @@ final class GlobalShortcutMonitor {
   private var detector = KeyPressDetector(triggers: [])
   private var holdConfirmation: DispatchWorkItem?
 
-  /// Without an event tap, clicks and key presses go unnoticed.
-  var observesUserInteraction: Bool { eventTap != nil }
+  /// Without an event tap, or while suspended, clicks and key presses go unnoticed.
+  var observesUserInteraction: Bool { eventTap != nil && !isSuspended }
 
   /// Lets every key through while a new binding is being recorded.
   var isSuspended = false {
     didSet {
-      if isSuspended { report(detector.abort()) }
+      guard isSuspended else { return }
+      report(detector.abort())
+      onUserInteraction?()
     }
   }
 
@@ -112,8 +114,7 @@ final class GlobalShortcutMonitor {
 
   func register(dictate: [KeyBinding], translate: [KeyBinding]) {
     unregisterAll()
-    bindings = dictate.map { ($0, .dictate) } + translate.map { ($0, .translate) }
-    detector = KeyPressDetector(triggers: bindings.map(\.binding.trigger))
+    setBindings(dictate: dictate, translate: translate)
 
     if installEventTap() {
       onRegistrationChange?(nil)
@@ -139,6 +140,12 @@ final class GlobalShortcutMonitor {
     }
   }
 
+  /// Sets what `consume` matches, without reserving anything system-wide.
+  func setBindings(dictate: [KeyBinding], translate: [KeyBinding]) {
+    bindings = dictate.map { ($0, .dictate) } + translate.map { ($0, .translate) }
+    detector = KeyPressDetector(triggers: bindings.map(\.binding.trigger))
+  }
+
   fileprivate func handleCarbonHotKey(_ identifier: UInt32, triggeredAt: TimeInterval) {
     guard !isSuspended, bindings.indices.contains(Int(identifier)) else { return }
     var (binding, mode) = bindings[Int(identifier)]
@@ -152,14 +159,10 @@ final class GlobalShortcutMonitor {
       return false
     }
     guard !isSuspended else { return false }
-    if type == .leftMouseDown {
+    if type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown {
       report(detector.otherInput())
       onUserInteraction?()
-      onPointerDown?(event.location)
-      return false
-    }
-    if type == .rightMouseDown || type == .otherMouseDown {
-      onUserInteraction?()
+      if type == .leftMouseDown { onPointerDown?(event.location) }
       return false
     }
 
@@ -186,8 +189,12 @@ final class GlobalShortcutMonitor {
       return true
     }
 
-    // Releasing a shortcut's modifier first leaves its key repeating, which is not a new key press.
-    if !(isRepeat && consumedKeyCodes.contains(keyCode)) { onUserInteraction?() }
+    // Releasing a shortcut's modifier first leaves its key repeating. That is still the shortcut,
+    // so the destination app must not receive it.
+    if isRepeat && consumedKeyCodes.contains(keyCode) { return true }
+    // A new press means that the release of an earlier, consumed one went unnoticed.
+    consumedKeyCodes.remove(keyCode)
+    onUserInteraction?()
 
     let submissionEvent = SubmissionKeyEvent(
       keyCode: keyCode,
