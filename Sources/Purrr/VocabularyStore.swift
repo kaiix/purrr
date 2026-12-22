@@ -66,6 +66,9 @@ final class VocabularyStore: ObservableObject {
   private let fileURL: URL
   private var snapshot = Snapshot()
   private var observedCandidates: [VocabularyCandidate] = []
+  /// Extraction is slow, and most entries are the same from one refresh to the next. Comparing an
+  /// unchanged entry is much cheaper than hashing its text.
+  private var candidateCache: [UUID: (entry: HistoryEntry, candidates: [VocabularyCandidate])] = [:]
   private var canWrite = true
   private var activeReviews = 0
 
@@ -107,9 +110,18 @@ final class VocabularyStore: ObservableObject {
 
   func refresh(from history: [HistoryEntry], collectingEdits: Bool? = nil, now: Date = Date()) {
     let activeHistory = history.filter { $0.expiresAt > now }
-    let eligibleCandidates = activeHistory.flatMap {
-      VocabularyCandidateExtractor.candidates(from: $0)
+    var nextCache: [UUID: (entry: HistoryEntry, candidates: [VocabularyCandidate])] = [:]
+    let eligibleCandidates = activeHistory.flatMap { entry -> [VocabularyCandidate] in
+      let candidates =
+        if let cached = candidateCache[entry.id], cached.entry == entry {
+          cached.candidates
+        } else {
+          VocabularyCandidateExtractor.candidates(from: entry)
+        }
+      nextCache[entry.id] = (entry, candidates)
+      return candidates
     }
+    candidateCache = nextCache
     observedCandidates =
       (collectingEdits ?? collectsEdits) ? eligibleCandidates : []
     // Review evidence has the same lifetime as History, not the confirmed word list.

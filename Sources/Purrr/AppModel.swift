@@ -136,6 +136,9 @@ final class AppModel: ObservableObject {
       delivery?.handleUserInteraction()
       submittedTextObserver?.handlePointerDown(at: location)
     }
+    shortcuts.onPasteReleased = { [weak delivery] in
+      delivery?.handlePasteReleased()
+    }
     submittedTextObserver.onUpdate = { [weak self] id, outcome in
       Task { @MainActor in
         guard let self else { return }

@@ -87,38 +87,44 @@ final class HistoryStore: ObservableObject {
     usedRawFallback: Bool = false
   ) {
     guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
-    entries[index].rawTranscript = rawTranscript ?? entries[index].rawTranscript
-    entries[index].processedText = processedText
-    entries[index].resetSubmissionObservation()
-    entries[index].status = status
-    entries[index].failureStage = failureStage
-    entries[index].failureMessage = failureMessage
-    entries[index].usedRawFallback = usedRawFallback
+    var entry = entries[index]
+    entry.rawTranscript = rawTranscript ?? entry.rawTranscript
+    entry.processedText = processedText
+    entry.resetSubmissionObservation()
+    entry.status = status
+    entry.failureStage = failureStage
+    entry.failureMessage = failureMessage
+    entry.usedRawFallback = usedRawFallback
+    entries[index] = entry
     save()
   }
 
   func markRetrying(id: UUID) {
     guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
-    entries[index].status = .retrying
-    entries[index].failureMessage = nil
-    entries[index].resetSubmissionObservation()
+    var entry = entries[index]
+    entry.status = .retrying
+    entry.failureMessage = nil
+    entry.resetSubmissionObservation()
+    entries[index] = entry
     save()
   }
 
   func applySubmissionOutcome(id: UUID, outcome: SubmissionObservationOutcome) {
     guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
+    var entry = entries[index]
     switch outcome {
     case .confirmed(let text, let evidence, let submittedAt):
-      entries[index].submittedText = text
-      entries[index].submissionState = .confirmed
-      entries[index].submittedAt = submittedAt
-      entries[index].submissionEvidence = evidence
+      entry.submittedText = text
+      entry.submissionState = .confirmed
+      entry.submittedAt = submittedAt
+      entry.submissionEvidence = evidence
     case .unknown:
-      entries[index].submittedText = nil
-      entries[index].submissionState = .unknown
-      entries[index].submittedAt = nil
-      entries[index].submissionEvidence = nil
+      entry.submittedText = nil
+      entry.submissionState = .unknown
+      entry.submittedAt = nil
+      entry.submissionEvidence = nil
     }
+    entries[index] = entry
     save()
   }
 

@@ -356,6 +356,17 @@ final class SubmittedTextObserver {
     }
   }
 
+  /// Longer values are documents or terminal scrollback rather than a composed message. They would
+  /// bloat History, and Vocabulary ignores them.
+  static let maximumObservedTextLength = 16_000
+
+  static func observable(_ snapshot: AccessibleTextSnapshot?) -> AccessibleTextSnapshot? {
+    guard let snapshot, (snapshot.text ?? "").utf16.count <= maximumObservedTextLength else {
+      return nil
+    }
+    return snapshot
+  }
+
   func prepare(
     destination: CapturedDestination?,
     processedText: String
@@ -378,7 +389,7 @@ final class SubmittedTextObserver {
         startingAt: originalElement,
         processIdentifier: destination.processIdentifier
       )
-    guard let snapshot else { return nil }
+    guard let snapshot = Self.observable(snapshot) else { return nil }
 
     return PreparedObservation(
       destination: destination,
@@ -517,9 +528,10 @@ final class SubmittedTextObserver {
   }
 
   private func currentSnapshot(for observation: Observation) -> AccessibleTextSnapshot? {
-    AccessibilityReader.focusedTextSnapshot(
-      processIdentifier: observation.prepared.destination.processIdentifier
-    )
+    Self.observable(
+      AccessibilityReader.focusedTextSnapshot(
+        processIdentifier: observation.prepared.destination.processIdentifier
+      ))
   }
 
   private func schedulePoll(for observation: Observation, after delay: TimeInterval) {

@@ -24,10 +24,17 @@ enum VocabularyCandidateExtractor {
   static func candidates(from entry: HistoryEntry) -> [VocabularyCandidate] {
     guard entry.status == .succeeded,
       entry.submissionState == .confirmed,
-      let original = entry.processedText?.precomposedStringWithCanonicalMapping,
-      let corrected = entry.submittedText?.precomposedStringWithCanonicalMapping,
-      original != corrected, original.count <= 16_000, corrected.count <= 16_000
+      let rawOriginal = entry.processedText,
+      let rawCorrected = entry.submittedText,
+      rawOriginal != rawCorrected,
+      rawOriginal.utf16.count <= 16_000,
+      rawCorrected.utf16.count <= 16_000
     else { return [] }
+    let original = rawOriginal.precomposedStringWithCanonicalMapping
+    let corrected = rawCorrected.precomposedStringWithCanonicalMapping
+    guard original != corrected, original.count <= 16_000, corrected.count <= 16_000 else {
+      return []
+    }
 
     let before = tokens(in: original)
     let after = tokens(in: corrected)
