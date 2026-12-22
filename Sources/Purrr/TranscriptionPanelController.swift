@@ -85,8 +85,40 @@ final class TranscriptionPanelController {
     }
   }
 
+  static func activeScreenIndex(
+    screenFrames: [CGRect],
+    focusedWindowAXFrame: CGRect?,
+    mouseLocation: NSPoint
+  ) -> Int? {
+    guard let primaryHeight = screenFrames.first?.height else { return nil }
+    if let axFrame = focusedWindowAXFrame {
+      let cocoaCenter = NSPoint(x: axFrame.midX, y: primaryHeight - axFrame.midY)
+      if let index = screenFrames.firstIndex(where: { $0.contains(cocoaCenter) }) {
+        return index
+      }
+    }
+    return screenFrames.firstIndex(where: { $0.contains(mouseLocation) })
+  }
+
+  /// Prefer the screen containing the frontmost app's focused window so floating panels
+  /// appear where the user is typing on multi-monitor setups, falling back to the pointer screen.
+  static func activeScreen() -> NSScreen? {
+    let screens = NSScreen.screens
+    let axFrame = NSWorkspace.shared.frontmostApplication.flatMap {
+      AccessibilityReader.focusedWindowFrame(for: $0.processIdentifier)
+    }
+    if let index = activeScreenIndex(
+      screenFrames: screens.map(\.frame),
+      focusedWindowAXFrame: axFrame,
+      mouseLocation: NSEvent.mouseLocation
+    ) {
+      return screens[index]
+    }
+    return NSScreen.main ?? screens.first
+  }
+
   private func position() {
-    let screen = NSScreen.main ?? NSScreen.screens.first
+    let screen = Self.activeScreen()
     guard let visible = screen?.visibleFrame else { return }
     let origin = NSPoint(
       x: (visible.midX - panel.frame.width / 2).rounded(),

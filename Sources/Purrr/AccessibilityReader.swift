@@ -464,6 +464,11 @@ enum AccessibilityReader {
     return nil
   }
 
+  static func focusedWindowFrame(for processIdentifier: pid_t) -> CGRect? {
+    guard let window = focusedWindow(processIdentifier: processIdentifier) else { return nil }
+    return frame(of: window)
+  }
+
   private static func frame(of element: AXUIElement) -> CGRect? {
     guard let positionValue = attribute(element, kAXPositionAttribute as String),
       let sizeValue = attribute(element, kAXSizeAttribute as String),

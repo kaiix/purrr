@@ -285,6 +285,45 @@ final class TranscriptionPanelTests: XCTestCase {
 
     XCTAssertTrue(NSScreen.screens.contains { $0.visibleFrame.contains(panel.frame) })
   }
+
+  @MainActor
+  func testActiveScreenIndexFollowsFocusedWindowAcrossMultiMonitorLayouts() {
+    let primary = CGRect(x: 0, y: 0, width: 1728, height: 1117)
+    let externalAbove = CGRect(x: 0, y: 1117, width: 2560, height: 1440)
+    let externalRight = CGRect(x: 1728, y: 0, width: 2560, height: 1440)
+    let screens = [primary, externalAbove, externalRight]
+
+    // AX origin is top-left of primary display (y increases downward):
+    // a window centered at AX y = -600 flips to Cocoa y = 1117 - (-600) = 1717 -> externalAbove.
+    XCTAssertEqual(
+      TranscriptionPanelController.activeScreenIndex(
+        screenFrames: screens,
+        focusedWindowAXFrame: CGRect(x: 400, y: -900, width: 1000, height: 600),
+        mouseLocation: NSPoint(x: 100, y: 100)
+      ),
+      1
+    )
+
+    // Focused window on the right monitor overrides pointer on primary monitor.
+    XCTAssertEqual(
+      TranscriptionPanelController.activeScreenIndex(
+        screenFrames: screens,
+        focusedWindowAXFrame: CGRect(x: 2000, y: 200, width: 800, height: 600),
+        mouseLocation: NSPoint(x: 100, y: 100)
+      ),
+      2
+    )
+
+    // When AX window frame is unavailable, fall back to the screen containing the pointer.
+    XCTAssertEqual(
+      TranscriptionPanelController.activeScreenIndex(
+        screenFrames: screens,
+        focusedWindowAXFrame: nil,
+        mouseLocation: NSPoint(x: 2200, y: 500)
+      ),
+      2
+    )
+  }
 }
 
 @MainActor
