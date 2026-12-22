@@ -78,7 +78,7 @@ struct PurrrApp: App {
     }
 
     image.isTemplate = true
-    image.size = NSSize(width: 25, height: 16)
+    image.size = NSSize(width: 19, height: 17)
     image.accessibilityDescription = "Purrr"
     return image
   }()

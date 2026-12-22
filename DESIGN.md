@@ -162,9 +162,9 @@ Shapes stay inside macOS conventions. The transcription strip uses a true capsul
 
 ## Brand Mark
 
-The Purrr mark pairs an asymmetric three-bar voiceprint with a custom geometric `A`, expressing spoken input becoming language. Both halves use the same visual stroke weight, rounded terminals, cap height, and baseline so the pair reads as one compact symbol rather than two adjacent controls. The asymmetry gives the voiceprint a recognizable cadence while the open space before the `A` keeps the mark legible at menu bar size.
+The Purrr mark unifies three ideas in one compact symbol: a feline head silhouette (pointed ears, domed crown, rounded cheeks), a subtle lower-left speech tail, and Purrr's asymmetric three-bar voiceprint centered inside. Together they express spoken input becoming delivered text with Purrr's quiet feline identity, without decorative eyes, nose, whiskers, microphones, or extra badges.
 
-The app icon places the mark in fixed Purrr Blue (`{colors.brand-mark}`) on a restrained graphite macOS tile. The menu bar uses the same construction as a monochrome template image with a tighter optical crop. Its `A` receives a small-size optical correction with a lighter stroke so the counter remains open at 16 points; it must follow the system menu bar appearance rather than retain the blue. Do not add a microphone, arrow, divider, enclosing badge, or secondary character to the mark.
+The app icon renders the feline speech silhouette in bright off-white (`#FFFFFF` to `#E7ECF4`) with Purrr Blue (`{colors.brand-mark}`) voiceprint bars on a restrained graphite macOS squircle tile. The menu bar uses the same silhouette as a compact monochrome template image (`19 × 17` pt) with optically widened negative-space bar cutouts so all three bars, both ears, and the speech tail remain crisp at 16–18 points across light and dark menu bars. It must remain a template image and follow the system menu bar appearance rather than retaining fixed brand color.
 
 ## Components
 
