@@ -15,10 +15,10 @@ final class AppWindowCoordinator: NSObject, NSWindowDelegate {
     let window = makeWindow(
       title: "Settings",
       contentSize: NSSize(width: 620, height: 496),
-      autosaveName: "PurrrSettingsWindow"
-    )
-    window.contentViewController = NSHostingController(
-      rootView: SettingsView(settings: settings, model: model)
+      autosaveName: "PurrrSettingsWindow",
+      content: NSHostingController(
+        rootView: SettingsView(settings: settings, model: model)
+      )
     )
     settingsWindow = window
     present(window)
@@ -33,10 +33,10 @@ final class AppWindowCoordinator: NSObject, NSWindowDelegate {
     let window = makeWindow(
       title: "History",
       contentSize: NSSize(width: 780, height: 560),
-      autosaveName: "PurrrHistoryWindow"
-    )
-    window.contentViewController = NSHostingController(
-      rootView: HistoryView(history: history, model: model)
+      autosaveName: "PurrrHistoryWindow",
+      content: NSHostingController(
+        rootView: HistoryView(history: history, model: model)
+      )
     )
     historyWindow = window
     present(window)
@@ -61,7 +61,8 @@ final class AppWindowCoordinator: NSObject, NSWindowDelegate {
   private func makeWindow(
     title: String,
     contentSize: NSSize,
-    autosaveName: String
+    autosaveName: String,
+    content: NSViewController
   ) -> NSWindow {
     let window = NSWindow(
       contentRect: NSRect(origin: .zero, size: contentSize),
@@ -74,6 +75,9 @@ final class AppWindowCoordinator: NSObject, NSWindowDelegate {
     window.isReleasedWhenClosed = false
     window.delegate = self
     window.setFrameAutosaveName(autosaveName)
+    // Attaching the content resizes the window, so center only once it has its final size.
+    window.contentViewController = content
+    window.layoutIfNeeded()
     window.center()
     return window
   }
