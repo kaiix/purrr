@@ -356,6 +356,26 @@ final class SubmittedTextObserver {
     }
   }
 
+  static let maximumObservedTextLength = 16_000
+  static let terminalBundleIdentifiers: Set<String> = [
+    "com.superlogical.rex",
+    "com.mitchellh.ghostty",
+    "com.googlecode.iterm2",
+    "com.apple.Terminal",
+    "net.kovidgoyal.kitty",
+    "dev.warp.Warp-Stable",
+    "org.alacritty",
+    "com.github.wez.wezterm",
+    "co.zeit.hyper",
+  ]
+
+  static func shouldObserve(bundleIdentifier: String?, textLength: Int) -> Bool {
+    if let bundleIdentifier, terminalBundleIdentifiers.contains(bundleIdentifier) {
+      return false
+    }
+    return textLength <= maximumObservedTextLength
+  }
+
   func prepare(
     destination: CapturedDestination?,
     processedText: String
@@ -363,6 +383,7 @@ final class SubmittedTextObserver {
     guard AXIsProcessTrusted(),
       !processedText.isEmpty,
       let destination,
+      Self.shouldObserve(bundleIdentifier: destination.bundleIdentifier, textLength: 0),
       NSWorkspace.shared.frontmostApplication?.processIdentifier
         == destination.processIdentifier,
       let originalElement = destination.focusedElement
@@ -378,7 +399,12 @@ final class SubmittedTextObserver {
         startingAt: originalElement,
         processIdentifier: destination.processIdentifier
       )
-    guard let snapshot else { return nil }
+    guard let snapshot,
+      Self.shouldObserve(
+        bundleIdentifier: destination.bundleIdentifier,
+        textLength: (snapshot.text ?? "").utf16.count
+      )
+    else { return nil }
 
     return PreparedObservation(
       destination: destination,

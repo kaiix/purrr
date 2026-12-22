@@ -63,9 +63,19 @@ final class VocabularyStore: ObservableObject {
     }
   }
 
+  private struct CandidateCacheKey: Hashable {
+    let id: UUID
+    let status: HistoryStatus
+    let submissionState: SubmissionState
+    let processedText: String?
+    let submittedText: String?
+    let submittedAt: Date?
+  }
+
   private let fileURL: URL
   private var snapshot = Snapshot()
   private var observedCandidates: [VocabularyCandidate] = []
+  private var candidateCache: [CandidateCacheKey: [VocabularyCandidate]] = [:]
   private var canWrite = true
   private var activeReviews = 0
 
@@ -107,9 +117,25 @@ final class VocabularyStore: ObservableObject {
 
   func refresh(from history: [HistoryEntry], collectingEdits: Bool? = nil, now: Date = Date()) {
     let activeHistory = history.filter { $0.expiresAt > now }
-    let eligibleCandidates = activeHistory.flatMap {
-      VocabularyCandidateExtractor.candidates(from: $0)
+    var nextCache: [CandidateCacheKey: [VocabularyCandidate]] = [:]
+    let eligibleCandidates = activeHistory.flatMap { entry -> [VocabularyCandidate] in
+      let key = CandidateCacheKey(
+        id: entry.id,
+        status: entry.status,
+        submissionState: entry.submissionState,
+        processedText: entry.processedText,
+        submittedText: entry.submittedText,
+        submittedAt: entry.submittedAt
+      )
+      if let cached = candidateCache[key] {
+        nextCache[key] = cached
+        return cached
+      }
+      let extracted = VocabularyCandidateExtractor.candidates(from: entry)
+      nextCache[key] = extracted
+      return extracted
     }
+    candidateCache = nextCache
     observedCandidates =
       (collectingEdits ?? collectsEdits) ? eligibleCandidates : []
     // Review evidence has the same lifetime as History, not the confirmed word list.
