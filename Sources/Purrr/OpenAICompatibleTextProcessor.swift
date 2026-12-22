@@ -70,6 +70,34 @@ final class OpenAICompatibleTextProcessor: TextProcessor {
     let messages: [Message]
     let temperature: Double?
     let stream: Bool
+    let reasoningEffort: String?
+
+    enum CodingKeys: String, CodingKey {
+      case model
+      case messages
+      case temperature
+      case stream
+      case reasoningEffort = "reasoning_effort"
+    }
+  }
+
+  /// Selects a low-latency reasoning effort for known reasoning models used in short
+  /// dictation/translation turns, stripping Google AI Studio's optional `models/` prefix.
+  static func preferredReasoningEffort(for model: String) -> String? {
+    var normalized = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    if normalized.hasPrefix("models/") {
+      normalized.removeFirst("models/".count)
+    }
+    if normalized.hasPrefix("gemini-3-flash") {
+      return "minimal"
+    }
+    if normalized.hasPrefix("gemini-2.5-") {
+      return "none"
+    }
+    if normalized.hasPrefix("gemini-3.") || normalized.contains("gpt-oss-") {
+      return "low"
+    }
+    return nil
   }
 
   private struct ResponseBody: Decodable {
@@ -201,23 +229,33 @@ final class OpenAICompatibleTextProcessor: TextProcessor {
       throw TextProcessorError.invalidConfiguration
     }
 
+    let reasoningEffort = Self.preferredReasoningEffort(for: configuration.model)
     do {
       return try await send(
         endpoint: endpoint,
         systemInstructions: systemInstructions,
         userPayload: userPayload,
         configuration: configuration,
-        temperature: 0
+        temperature: 0,
+        reasoningEffort: reasoningEffort
       )
     } catch let TextProcessorError.requestFailed(message)
       where message.localizedCaseInsensitiveContains("temperature")
+        || message.localizedCaseInsensitiveContains("reasoning_effort")
+        || message.localizedCaseInsensitiveContains("thinking")
     {
+      let fallbackTemperature: Double? =
+        message.localizedCaseInsensitiveContains("temperature") ? nil : 0
+      let fallbackEffort: String? =
+        (message.localizedCaseInsensitiveContains("reasoning_effort")
+          || message.localizedCaseInsensitiveContains("thinking")) ? nil : reasoningEffort
       return try await send(
         endpoint: endpoint,
         systemInstructions: systemInstructions,
         userPayload: userPayload,
         configuration: configuration,
-        temperature: nil
+        temperature: fallbackTemperature,
+        reasoningEffort: fallbackEffort
       )
     }
   }
@@ -227,7 +265,8 @@ final class OpenAICompatibleTextProcessor: TextProcessor {
     systemInstructions: String,
     userPayload: String,
     configuration: LLMConfiguration,
-    temperature: Double?
+    temperature: Double?,
+    reasoningEffort: String?
   ) async throws -> String {
     var request = URLRequest(url: endpoint)
     request.httpMethod = "POST"
@@ -242,7 +281,8 @@ final class OpenAICompatibleTextProcessor: TextProcessor {
           Message(role: "user", content: userPayload),
         ],
         temperature: temperature,
-        stream: false
+        stream: false,
+        reasoningEffort: reasoningEffort
       )
     )
 
