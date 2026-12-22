@@ -35,6 +35,8 @@ Purrr uses Accessibility to intercept its shortcuts, capture the focused typing 
 
 Electron apps such as Slack hide their text fields from Accessibility by default. When you start a session in one, Purrr asks that app to expose them and identifies the field shortly afterwards, unless you click, type, or switch windows first. The setting stays on in that app until it quits, is visible to other apps with Accessibility permission, and can slightly increase the app's resource use.
 
+Some apps, such as WeChat, never expose their text fields. Purrr pastes into one only if the app and window are unchanged and you have not clicked or pressed a key other than a Purrr shortcut since the session started. For this check it notes only that a click or key press happened, not which one. It cannot tell whether a text field has focus there; the result also stays in History.
+
 While recording, strip visibility recovery reads Window Server metadata for Purrr's own strip window only. It does not capture screenshots or read other applications' contents, and it sends no window metadata to a remote service.
 
 Insertion temporarily writes the result to the system clipboard. After a paste attempt, Purrr restores the previous clipboard contents, including images and other formats it could read, unless the clipboard has changed. It holds that copy in memory only until then. It does not verify that the destination accepted the text. The temporary text is marked as transient so that clipboard managers can skip it, but other applications may still observe it. When Purrr cannot paste, it leaves the text on the clipboard as an ordinary copy. Copying from History intentionally leaves text on the clipboard.

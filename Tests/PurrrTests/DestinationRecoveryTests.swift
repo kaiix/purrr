@@ -12,7 +12,7 @@ final class DestinationRecoveryTests: XCTestCase {
   private let otherComposer = AXUIElementCreateApplication(4)
 
   private func makeRecovery() -> DestinationRecovery {
-    DestinationRecovery(processIdentifier: 100, window: window)
+    DestinationRecovery(processIdentifier: 100, window: window, expectsElement: true)
   }
 
   private func snapshot(
@@ -59,5 +59,21 @@ final class DestinationRecoveryTests: XCTestCase {
       XCTAssertNil(recovery.observe(snapshot(window: window, element: composer)))
       XCTAssertNil(recovery.observe(snapshot(window: window, element: composer)))
     }
+  }
+
+  func testPastesWithoutAnElementOnlyWhileNothingChanged() {
+    var recovery = makeRecovery()
+    func allows(pid: pid_t = 100, in window: AXUIElement?, element: AXUIElement? = nil) -> Bool {
+      recovery.allowsPaste(processIdentifier: pid, window: window, focusedElement: element)
+    }
+    XCTAssertNil(recovery.observe(snapshot(window: window, element: nil)))
+    XCTAssertTrue(allows(in: window))
+    XCTAssertFalse(allows(pid: 200, in: window))
+    XCTAssertFalse(allows(in: otherWindow))
+    XCTAssertFalse(allows(in: nil))
+    XCTAssertFalse(allows(in: window, element: composer), "An app that exposes its fields needs a matching one")
+
+    recovery.abandon()
+    XCTAssertFalse(allows(in: window))
   }
 }

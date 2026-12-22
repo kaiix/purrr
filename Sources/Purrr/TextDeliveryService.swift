@@ -175,11 +175,13 @@ final class TextDeliveryService {
     guard let application = frontmostApplication() else { return nil }
     let processIdentifier = application.processIdentifier
     let focusedElement = AccessibilityReader.focusedElement()
-    if focusedElement == nil,
-      let window = AccessibilityReader.focusedWindow(processIdentifier: processIdentifier),
-      AccessibilityReader.enableManualAccessibility(processIdentifier: processIdentifier)
+    if focusedElement == nil, processIdentifier != ProcessInfo.processInfo.processIdentifier,
+      let window = AccessibilityReader.focusedWindow(processIdentifier: processIdentifier)
     {
-      recovery = DestinationRecovery(processIdentifier: processIdentifier, window: window)
+      recovery = DestinationRecovery(
+        processIdentifier: processIdentifier, window: window,
+        expectsElement: AccessibilityReader.enableManualAccessibility(
+          processIdentifier: processIdentifier))
     }
     return CapturedDestination(
       processIdentifier: processIdentifier,
@@ -188,14 +190,17 @@ final class TextDeliveryService {
     )
   }
 
-  /// Call for every click or key press, which may move focus before recovery finishes.
+  /// Call for every click or key press, which may move focus while the element is unknown, and
+  /// whenever one could have gone unnoticed.
   func handleUserInteraction() {
     recovery?.abandon()
   }
 
   /// Waits for the focused element that was unavailable to the latest `captureDestination()`.
+  /// Returns at once for an app that will not expose one, rather than querying it repeatedly.
   @MainActor
   func recoverFocusedElement() async -> AXUIElement? {
+    guard recovery?.expectsElement == true else { return nil }
     let deadline = ProcessInfo.processInfo.systemUptime + Self.recoveryDuration
     while let processIdentifier = recovery?.processIdentifier, recovery?.isAbandoned == false,
       ProcessInfo.processInfo.systemUptime < deadline
@@ -249,10 +254,16 @@ final class TextDeliveryService {
   }
 
   private func isStillFocused(_ destination: CapturedDestination) -> Bool {
-    guard frontmostApplication()?.processIdentifier == destination.processIdentifier,
-      let originalElement = destination.focusedElement,
-      let currentElement = AccessibilityReader.focusedElement()
-    else { return false }
+    let processIdentifier = destination.processIdentifier
+    guard frontmostApplication()?.processIdentifier == processIdentifier else { return false }
+    let currentElement = AccessibilityReader.focusedElement()
+    guard let originalElement = destination.focusedElement else {
+      return recovery?.allowsPaste(
+        processIdentifier: processIdentifier,
+        window: AccessibilityReader.focusedWindow(processIdentifier: processIdentifier),
+        focusedElement: currentElement) ?? false
+    }
+    guard let currentElement else { return false }
     return CFEqual(originalElement, currentElement)
   }
 

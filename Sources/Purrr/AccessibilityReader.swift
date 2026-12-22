@@ -288,7 +288,7 @@ enum AccessibilityReader {
   }
 
   /// Asks an Electron app to build the accessibility tree it leaves off by default. Other apps
-  /// reject the attribute. Its value does not report whether the tree is ready.
+  /// reject the attribute. Returns whether it was accepted, not whether the tree is ready.
   static func enableManualAccessibility(processIdentifier: pid_t) -> Bool {
     AXUIElementSetAttributeValue(
       AXUIElementCreateApplication(processIdentifier),
