@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <title>Purrr</title>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2B2E38"/>
+      <stop offset="1" stop-color="#14161C"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="14" height="14" rx="3.4" fill="url(#tile)"/>
+  <path d="M8 13C4.9 13 3 11.3 3 8.6C3 6.8 3.1 5.2 3.4 3.7C3.6 2.9 4.4 2.8 5 3.4L6.6 5H9.4L11 3.4C11.6 2.8 12.4 2.9 12.6 3.7C12.9 5.2 13 6.8 13 8.6C13 11.3 11.1 13 8 13Z" fill="#FAB772"/>
+  <path d="M5 7H6V9H5ZM7 6H9V11H7ZM10 7H11V10H10ZM3 8H4V9H3ZM12 8H13V9H12Z" fill="#B5521B"/>
+</svg>

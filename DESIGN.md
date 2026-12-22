@@ -3,7 +3,7 @@ name: Purrr
 description: A quiet native macOS transcription utility built around immediate proof of life.
 colors:
   accent: "AccentColor"
-  brand-mark: "#1687ff"
+  brand-mark: "#b5521b"
   surface: "Canvas"
   text-primary: "CanvasText"
   text-secondary: "GrayText"
@@ -162,9 +162,9 @@ Shapes stay inside macOS conventions. The transcription strip uses a true capsul
 
 ## Brand Mark
 
-The Purrr mark unifies three ideas in one compact symbol: a feline head silhouette (pointed ears, domed crown, rounded cheeks), a subtle lower-left speech tail, and Purrr's asymmetric three-bar voiceprint centered inside. Together they express spoken input becoming delivered text with Purrr's quiet feline identity, without decorative eyes, nose, whiskers, microphones, or extra badges.
+The Purrr mark unifies three ideas in one compact symbol: a wide, low tabby head seen from behind (pointed ears, domed crown, full cheeks), a subtle lower-left speech tail, and Purrr's asymmetric voiceprint worn as the tabby's head stripes. The voiceprint has five bars in the app icon, where the waveform should be explicit, and three bars at 32 px and below and in the menu bar, where space is tight. The bars are straight, equal in width and spacing, and share one horizontal center line so they read as a sound wave; tapered cheek stripes stay visually distinct from them. Together they express spoken input becoming delivered text with Purrr's quiet feline identity, without decorative eyes, nose, whiskers, microphones, or extra badges.
 
-The app icon renders the feline speech silhouette in bright off-white (`#FFFFFF` to `#E7ECF4`) with Purrr Blue (`{colors.brand-mark}`) voiceprint bars on a restrained graphite macOS squircle tile. The menu bar uses the same silhouette as a compact monochrome template image (`19 × 17` pt) with optically widened negative-space bar cutouts so all three bars, both ears, and the speech tail remain crisp at 16–18 points across light and dark menu bars. It must remain a template image and follow the system menu bar appearance rather than retaining fixed brand color.
+The app icon renders the feline speech silhouette in ginger (`#FFC582` to `#F2A65E`) with flat russet (`{colors.brand-mark}`) voiceprint bars and cheek stripes on a restrained graphite macOS squircle tile. The 32 px app icon uses a three-bar variant with pixel-aligned bars (`Assets/PurrrAppIcon-32.svg`). The 16 px app icon uses separate pixel-aligned artwork (`Assets/PurrrAppIcon-16.svg`) with a larger head, no speech tail, and one-pixel cheek marks so the three bars stay distinct. The menu bar uses the same silhouette, without cheek stripes, as a compact monochrome template image (`18 × 17` pt) with negative-space bar cutouts, each 2 pt wide with 2 pt gaps and aligned to whole points, so all three bars, both ears, and the speech tail remain crisp at 16–18 points across light and dark menu bars. It must remain a template image and follow the system menu bar appearance rather than retaining fixed brand color.
 
 ## Components
 
