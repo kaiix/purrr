@@ -356,24 +356,15 @@ final class SubmittedTextObserver {
     }
   }
 
+  /// Longer values are documents or terminal scrollback rather than a composed message. They would
+  /// bloat History, and Vocabulary ignores them.
   static let maximumObservedTextLength = 16_000
-  static let terminalBundleIdentifiers: Set<String> = [
-    "com.superlogical.rex",
-    "com.mitchellh.ghostty",
-    "com.googlecode.iterm2",
-    "com.apple.Terminal",
-    "net.kovidgoyal.kitty",
-    "dev.warp.Warp-Stable",
-    "org.alacritty",
-    "com.github.wez.wezterm",
-    "co.zeit.hyper",
-  ]
 
-  static func shouldObserve(bundleIdentifier: String?, textLength: Int) -> Bool {
-    if let bundleIdentifier, terminalBundleIdentifiers.contains(bundleIdentifier) {
-      return false
+  static func observable(_ snapshot: AccessibleTextSnapshot?) -> AccessibleTextSnapshot? {
+    guard let snapshot, (snapshot.text ?? "").utf16.count <= maximumObservedTextLength else {
+      return nil
     }
-    return textLength <= maximumObservedTextLength
+    return snapshot
   }
 
   func prepare(
@@ -383,7 +374,6 @@ final class SubmittedTextObserver {
     guard AXIsProcessTrusted(),
       !processedText.isEmpty,
       let destination,
-      Self.shouldObserve(bundleIdentifier: destination.bundleIdentifier, textLength: 0),
       NSWorkspace.shared.frontmostApplication?.processIdentifier
         == destination.processIdentifier,
       let originalElement = destination.focusedElement
@@ -399,12 +389,7 @@ final class SubmittedTextObserver {
         startingAt: originalElement,
         processIdentifier: destination.processIdentifier
       )
-    guard let snapshot,
-      Self.shouldObserve(
-        bundleIdentifier: destination.bundleIdentifier,
-        textLength: (snapshot.text ?? "").utf16.count
-      )
-    else { return nil }
+    guard let snapshot = Self.observable(snapshot) else { return nil }
 
     return PreparedObservation(
       destination: destination,
@@ -543,9 +528,10 @@ final class SubmittedTextObserver {
   }
 
   private func currentSnapshot(for observation: Observation) -> AccessibleTextSnapshot? {
-    AccessibilityReader.focusedTextSnapshot(
-      processIdentifier: observation.prepared.destination.processIdentifier
-    )
+    Self.observable(
+      AccessibilityReader.focusedTextSnapshot(
+        processIdentifier: observation.prepared.destination.processIdentifier
+      ))
   }
 
   private func schedulePoll(for observation: Observation, after delay: TimeInterval) {

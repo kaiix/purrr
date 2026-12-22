@@ -63,19 +63,12 @@ final class VocabularyStore: ObservableObject {
     }
   }
 
-  private struct CandidateCacheKey: Hashable {
-    let id: UUID
-    let status: HistoryStatus
-    let submissionState: SubmissionState
-    let processedText: String?
-    let submittedText: String?
-    let submittedAt: Date?
-  }
-
   private let fileURL: URL
   private var snapshot = Snapshot()
   private var observedCandidates: [VocabularyCandidate] = []
-  private var candidateCache: [CandidateCacheKey: [VocabularyCandidate]] = [:]
+  /// Extraction is slow, and most entries are the same from one refresh to the next. Comparing an
+  /// unchanged entry is much cheaper than hashing its text.
+  private var candidateCache: [UUID: (entry: HistoryEntry, candidates: [VocabularyCandidate])] = [:]
   private var canWrite = true
   private var activeReviews = 0
 
@@ -117,23 +110,16 @@ final class VocabularyStore: ObservableObject {
 
   func refresh(from history: [HistoryEntry], collectingEdits: Bool? = nil, now: Date = Date()) {
     let activeHistory = history.filter { $0.expiresAt > now }
-    var nextCache: [CandidateCacheKey: [VocabularyCandidate]] = [:]
+    var nextCache: [UUID: (entry: HistoryEntry, candidates: [VocabularyCandidate])] = [:]
     let eligibleCandidates = activeHistory.flatMap { entry -> [VocabularyCandidate] in
-      let key = CandidateCacheKey(
-        id: entry.id,
-        status: entry.status,
-        submissionState: entry.submissionState,
-        processedText: entry.processedText,
-        submittedText: entry.submittedText,
-        submittedAt: entry.submittedAt
-      )
-      if let cached = candidateCache[key] {
-        nextCache[key] = cached
-        return cached
-      }
-      let extracted = VocabularyCandidateExtractor.candidates(from: entry)
-      nextCache[key] = extracted
-      return extracted
+      let candidates =
+        if let cached = candidateCache[entry.id], cached.entry == entry {
+          cached.candidates
+        } else {
+          VocabularyCandidateExtractor.candidates(from: entry)
+        }
+      nextCache[entry.id] = (entry, candidates)
+      return candidates
     }
     candidateCache = nextCache
     observedCandidates =

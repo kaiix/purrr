@@ -77,6 +77,8 @@ Observation ends when any of the following occurs:
 - Fifteen seconds pass without relevant editing activity.
 - The observation becomes unreadable and no final value can be established.
 
+A field value longer than 16,000 UTF-16 code units, such as terminal scrollback, counts as unreadable. Observation does not start on one, and such a value is never stored.
+
 ### Edit-end evidence
 
 A key press or pointer interaction is a candidate action, not proof of submission. For example, `Return` sends a ChatGPT message but inserts a newline in a document editor. Purrr records the end of editing rather than claiming that the destination completed submission.

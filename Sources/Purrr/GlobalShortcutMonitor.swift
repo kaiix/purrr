@@ -61,6 +61,8 @@ final class GlobalShortcutMonitor {
   var onRegistrationChange: ((String?) -> Void)?
   var onKeyDown: ((SubmissionKeyEvent) -> Void)?
   var onPointerDown: ((CGPoint) -> Void)?
+  /// Purrr's own paste is about to leave the event tap for the destination app.
+  var onPasteReleased: (() -> Void)?
 
   private let signature: OSType = 0x5075_7272  // "Purr"
   private var eventHandler: EventHandlerRef?
@@ -137,7 +139,11 @@ final class GlobalShortcutMonitor {
     onKey?(KeyEvent(kind: .pressed, binding: binding, mode: mode, time: triggeredAt))
   }
 
-  fileprivate func consume(type: CGEventType, event: CGEvent) -> Bool {
+  func consume(type: CGEventType, event: CGEvent) -> Bool {
+    if event.getIntegerValueField(.eventSourceUserData) == TextDeliveryService.pasteEventTag {
+      if type == .keyDown { onPasteReleased?() }
+      return false
+    }
     guard !isSuspended else { return false }
     if type == .leftMouseDown {
       report(detector.otherInput())

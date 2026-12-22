@@ -37,7 +37,7 @@ Electron apps such as Slack hide their text fields from Accessibility by default
 
 While recording, strip visibility recovery reads Window Server metadata for Purrr's own strip window only. It does not capture screenshots or read other applications' contents, and it sends no window metadata to a remote service.
 
-Insertion temporarily writes the result to the system clipboard. After a paste attempt, Purrr restores the previous plain-text clipboard value when one existed and the clipboard has not changed. It does not preserve all clipboard formats or verify that the destination accepted the text. Other applications or clipboard managers may observe clipboard contents. Copying from History intentionally leaves text on the clipboard.
+Insertion temporarily writes the result to the system clipboard. After a paste attempt, Purrr restores the previous clipboard contents, including images and other formats it could read, unless the clipboard has changed. It holds that copy in memory only until then. It does not verify that the destination accepted the text. The temporary text is marked as transient so that clipboard managers can skip it, but other applications may still observe it. When Purrr cannot paste, it leaves the text on the clipboard as an ordinary copy. Copying from History intentionally leaves text on the clipboard.
 
 ## Deleting Data
 
