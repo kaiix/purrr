@@ -38,6 +38,7 @@ private func purrrEventTapHandler(
   let monitor = Unmanaged<GlobalShortcutMonitor>.fromOpaque(userData).takeUnretainedValue()
 
   if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+    monitor.onUserInteraction?()
     monitor.enableEventTap()
     monitor.endPressIfKeyIsUp()
     return Unmanaged.passUnretained(event)
@@ -61,6 +62,9 @@ final class GlobalShortcutMonitor {
   var onRegistrationChange: ((String?) -> Void)?
   var onKeyDown: ((SubmissionKeyEvent) -> Void)?
   var onPointerDown: ((CGPoint) -> Void)?
+  /// Any click, or any key press other than a Purrr shortcut. Also reported when one may have been
+  /// missed because the event tap stopped.
+  var onUserInteraction: (() -> Void)?
   /// Purrr's own paste is about to leave the event tap for the destination app.
   var onPasteReleased: (() -> Void)?
 
@@ -73,6 +77,9 @@ final class GlobalShortcutMonitor {
   private var consumedKeyCodes: Set<UInt32> = []
   private var detector = KeyPressDetector(triggers: [])
   private var holdConfirmation: DispatchWorkItem?
+
+  /// Without an event tap, clicks and key presses go unnoticed.
+  var observesUserInteraction: Bool { eventTap != nil }
 
   /// Lets every key through while a new binding is being recorded.
   var isSuspended = false {
@@ -147,7 +154,12 @@ final class GlobalShortcutMonitor {
     guard !isSuspended else { return false }
     if type == .leftMouseDown {
       report(detector.otherInput())
+      onUserInteraction?()
       onPointerDown?(event.location)
+      return false
+    }
+    if type == .rightMouseDown || type == .otherMouseDown {
+      onUserInteraction?()
       return false
     }
 
@@ -173,6 +185,9 @@ final class GlobalShortcutMonitor {
       consumedKeyCodes.insert(keyCode)
       return true
     }
+
+    // Releasing a shortcut's modifier first leaves its key repeating, which is not a new key press.
+    if !(isRepeat && consumedKeyCodes.contains(keyCode)) { onUserInteraction?() }
 
     let submissionEvent = SubmissionKeyEvent(
       keyCode: keyCode,
@@ -232,6 +247,8 @@ final class GlobalShortcutMonitor {
       (CGEventMask(1) << CGEventType.keyDown.rawValue)
       | (CGEventMask(1) << CGEventType.keyUp.rawValue)
       | (CGEventMask(1) << CGEventType.leftMouseDown.rawValue)
+      | (CGEventMask(1) << CGEventType.rightMouseDown.rawValue)
+      | (CGEventMask(1) << CGEventType.otherMouseDown.rawValue)
     if bindings.contains(where: { $0.binding.trigger.modifier != nil }) {
       eventMask |= CGEventMask(1) << CGEventType.flagsChanged.rawValue
     }
@@ -284,6 +301,7 @@ final class GlobalShortcutMonitor {
       CFRunLoopRemoveSource(CFRunLoopGetMain(), eventTapSource, .commonModes)
     }
     if let eventTap {
+      onUserInteraction?()
       CFMachPortInvalidate(eventTap)
     }
     eventTapSource = nil

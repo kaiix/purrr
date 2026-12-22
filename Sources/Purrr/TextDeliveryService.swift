@@ -175,10 +175,10 @@ final class TextDeliveryService {
     guard let application = frontmostApplication() else { return nil }
     let processIdentifier = application.processIdentifier
     let focusedElement = AccessibilityReader.focusedElement()
-    if focusedElement == nil,
-      let window = AccessibilityReader.focusedWindow(processIdentifier: processIdentifier),
-      AccessibilityReader.enableManualAccessibility(processIdentifier: processIdentifier)
+    if focusedElement == nil, processIdentifier != ProcessInfo.processInfo.processIdentifier,
+      let window = AccessibilityReader.focusedWindow(processIdentifier: processIdentifier)
     {
+      AccessibilityReader.enableManualAccessibility(processIdentifier: processIdentifier)
       recovery = DestinationRecovery(processIdentifier: processIdentifier, window: window)
     }
     return CapturedDestination(
@@ -188,7 +188,8 @@ final class TextDeliveryService {
     )
   }
 
-  /// Call for every click or key press, which may move focus before recovery finishes.
+  /// Call for every click or key press, which may move focus while the element is unknown, and
+  /// whenever one could have gone unnoticed.
   func handleUserInteraction() {
     recovery?.abandon()
   }
@@ -249,10 +250,16 @@ final class TextDeliveryService {
   }
 
   private func isStillFocused(_ destination: CapturedDestination) -> Bool {
-    guard frontmostApplication()?.processIdentifier == destination.processIdentifier,
-      let originalElement = destination.focusedElement,
-      let currentElement = AccessibilityReader.focusedElement()
-    else { return false }
+    let processIdentifier = destination.processIdentifier
+    guard frontmostApplication()?.processIdentifier == processIdentifier else { return false }
+    let currentElement = AccessibilityReader.focusedElement()
+    guard let originalElement = destination.focusedElement else {
+      return recovery?.allowsPaste(
+        processIdentifier: processIdentifier,
+        window: AccessibilityReader.focusedWindow(processIdentifier: processIdentifier),
+        focusedElement: currentElement) ?? false
+    }
+    guard let currentElement else { return false }
     return CFEqual(originalElement, currentElement)
   }
 

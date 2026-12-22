@@ -128,12 +128,13 @@ final class AppModel: ObservableObject {
       }
     }
     let submittedTextObserver = self.submittedTextObserver
-    shortcuts.onKeyDown = { [weak submittedTextObserver, weak delivery] event in
+    shortcuts.onUserInteraction = { [weak delivery] in
       delivery?.handleUserInteraction()
+    }
+    shortcuts.onKeyDown = { [weak submittedTextObserver] event in
       submittedTextObserver?.handleKeyDown(event)
     }
-    shortcuts.onPointerDown = { [weak submittedTextObserver, weak delivery] location in
-      delivery?.handleUserInteraction()
+    shortcuts.onPointerDown = { [weak submittedTextObserver] location in
       submittedTextObserver?.handlePointerDown(at: location)
     }
     shortcuts.onPasteReleased = { [weak delivery] in
@@ -315,6 +316,7 @@ final class AppModel: ObservableObject {
       return
     }
     let requestedDestination = delivery.captureDestination()
+    if !shortcuts.observesUserInteraction { delivery.handleUserInteraction() }
     let capturedAt = ProcessInfo.processInfo.systemUptime
     func start() {
       destination = requestedDestination
