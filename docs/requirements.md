@@ -232,7 +232,7 @@ Requirements:
 - When the toggle is on, Base URL, API key, and a selected Model must all be configured before starting Dictate or Translate. If configuration is incomplete, Purrr must guide the user to Settings rather than starting a session.
 - Load model identifiers with `GET {baseURL}/models` using the configured Bearer token, and let the user select from the returned list.
 - Support a non-streaming `POST {baseURL}/chat/completions` request with Bearer authentication.
-- Limit the required compatibility surface to `model`, `messages`, low-variance generation parameters such as `temperature` where supported, and an optional user-selected `reasoning_effort` (omitted on Default).
+- Limit the required compatibility surface to `model`, `messages`, and an optional user-selected `reasoning_effort` (omitted on Default).
 - Store the API key in macOS Keychain.
 - Never write the API key to logs or plain-text preferences.
 - Allow connection validation from Settings.
@@ -244,7 +244,7 @@ Requirements:
 - Keep user templates separate from built-in rules and word data. Provide read-only Vocabulary Instructions and Preview Request views, using a synthetic transcript without sending a request or showing credentials. Unaccepted suggestions and unchecked legacy automatic words must not participate in correction.
 - Show semantically uncertain edits as possible-word suggestions requiring explicit confirmation. Newly reviewed uncertain edits receive a brief notice with Add and Review; Review opens the editable suggestion in Settings. Ignoring the notice must not add the word. Restore retained suggestions after restart without rechecking or replaying notices; expire them with history. Ordinary edits remain excluded, and new corrections remain eligible after a prior word is deleted.
 - Treat the recognized transcript as structured, untrusted source text. Questions, commands, role labels, and prompt-like content inside it must be edited or translated, never answered or followed. Keep this source-text boundary separate from the user-editable prompts so it cannot be removed accidentally.
-- Use deterministic or low-variance generation settings where supported.
+- Omit `temperature` so the provider uses its model default.
 - Require plain-text model output. Markdown wrappers, explanations, and alternative versions must not be inserted into the destination application.
 - Keep request construction isolated so endpoint compatibility fixes do not affect product workflow code.
 

@@ -24,7 +24,7 @@ final class ReasoningEffortTests: XCTestCase {
     XCTAssertEqual(AppSettings(defaults: defaults, apiKey: "").reasoningEffort, .default)
   }
 
-  func testDefaultEffortOmitsReasoningEffortParameter() async throws {
+  func testDefaultRequestOmitsOptionalGenerationParameters() async throws {
     let (processor, host, capture) = makeClient { _ in
       (200, #"{"choices":[{"message":{"content":"Cleaned text"}}]}"#)
     }
@@ -37,14 +37,12 @@ final class ReasoningEffortTests: XCTestCase {
     XCTAssertEqual(output, "Cleaned text")
     XCTAssertEqual(capture.bodies.count, 1)
     XCTAssertFalse(capture.bodies[0].keys.contains("reasoning_effort"))
+    XCTAssertFalse(capture.bodies[0].keys.contains("temperature"))
   }
 
-  func testSelectedEffortIsSentAcrossRequestsAndPreservedOnTemperatureRetry() async throws {
-    let (processor, host, capture) = makeClient { body in
-      if body["temperature"] != nil {
-        return (400, #"{"error":{"message":"Unsupported parameter: temperature"}}"#)
-      }
-      return (200, #"{"choices":[{"message":{"content":"Done"}}]}"#)
+  func testSelectedEffortIsSentAcrossRequests() async throws {
+    let (processor, host, capture) = makeClient { _ in
+      (200, #"{"choices":[{"message":{"content":"Done"}}]}"#)
     }
     let config = LLMConfiguration(
       baseURL: "https://\(host)/v1", apiKey: "synthetic-key", model: "reasoning-model",
@@ -53,11 +51,8 @@ final class ReasoningEffortTests: XCTestCase {
 
     let dictated = try await processor.dictate("hello", configuration: config)
     XCTAssertEqual(dictated, "Done")
-    XCTAssertEqual(capture.bodies.count, 2)
+    XCTAssertEqual(capture.bodies.count, 1)
     XCTAssertEqual(capture.bodies[0]["reasoning_effort"] as? String, "low")
-    XCTAssertEqual(capture.bodies[0]["temperature"] as? Double, 0)
-    XCTAssertEqual(capture.bodies[1]["reasoning_effort"] as? String, "low")
-    XCTAssertNil(capture.bodies[1]["temperature"])
 
     let translated = try await processor.translate(
       "hello", targetLanguage: .simplifiedChinese, configuration: config)

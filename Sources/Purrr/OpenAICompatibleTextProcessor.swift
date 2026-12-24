@@ -69,14 +69,12 @@ final class OpenAICompatibleTextProcessor: TextProcessor {
   private struct RequestBody: Codable {
     let model: String
     let messages: [Message]
-    let temperature: Double?
     let stream: Bool
     let reasoningEffort: String?
 
     enum CodingKeys: String, CodingKey {
       case model
       case messages
-      case temperature
       case stream
       case reasoningEffort = "reasoning_effort"
     }
@@ -211,34 +209,6 @@ final class OpenAICompatibleTextProcessor: TextProcessor {
       throw TextProcessorError.invalidConfiguration
     }
 
-    do {
-      return try await send(
-        endpoint: endpoint,
-        systemInstructions: systemInstructions,
-        userPayload: userPayload,
-        configuration: configuration,
-        temperature: 0
-      )
-    } catch let TextProcessorError.requestFailed(message)
-      where message.localizedCaseInsensitiveContains("temperature")
-    {
-      return try await send(
-        endpoint: endpoint,
-        systemInstructions: systemInstructions,
-        userPayload: userPayload,
-        configuration: configuration,
-        temperature: nil
-      )
-    }
-  }
-
-  private func send(
-    endpoint: URL,
-    systemInstructions: String,
-    userPayload: String,
-    configuration: LLMConfiguration,
-    temperature: Double?
-  ) async throws -> String {
     var request = URLRequest(url: endpoint)
     request.httpMethod = "POST"
     request.timeoutInterval = 30
@@ -251,7 +221,6 @@ final class OpenAICompatibleTextProcessor: TextProcessor {
           Message(role: "system", content: systemInstructions),
           Message(role: "user", content: userPayload),
         ],
-        temperature: temperature,
         stream: false,
         reasoningEffort: configuration.reasoningEffort.apiValue
       )
