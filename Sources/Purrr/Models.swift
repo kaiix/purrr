@@ -55,6 +55,32 @@ enum TranslationLanguage: String, Codable, CaseIterable, Identifiable {
   }
 }
 
+enum ReasoningEffort: String, CaseIterable, Identifiable {
+  case `default` = ""
+  case none
+  case minimal
+  case low
+  case medium
+  case high
+
+  var id: String { rawValue }
+
+  var apiValue: String? {
+    self == .default ? nil : rawValue
+  }
+
+  var title: String {
+    switch self {
+    case .default: "Default"
+    case .none: "None"
+    case .minimal: "Minimal"
+    case .low: "Low"
+    case .medium: "Medium"
+    case .high: "High"
+    }
+  }
+}
+
 struct ShortcutModifiers: OptionSet, Codable, Hashable {
   let rawValue: UInt
 

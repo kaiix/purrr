@@ -7,6 +7,7 @@ final class AppSettings: ObservableObject {
     static let llmEnabled = "llmEnabled"
     static let baseURL = "llmBaseURL"
     static let model = "llmModel"
+    static let reasoningEffort = "llmReasoningEffort"
     static let dictatePrompt = "llmDictatePrompt"
     static let dictateInstructions = "llmDictateInstructions"
     static let translateInstructions = "llmTranslateInstructions"
@@ -53,6 +54,17 @@ final class AppSettings: ObservableObject {
 
   @Published var model: String {
     didSet { defaults.set(model, forKey: Key.model) }
+  }
+
+  /// `.default` omits `reasoning_effort` so the provider uses its model default.
+  @Published var reasoningEffort: ReasoningEffort {
+    didSet {
+      if reasoningEffort == .default {
+        defaults.removeObject(forKey: Key.reasoningEffort)
+      } else {
+        defaults.set(reasoningEffort.rawValue, forKey: Key.reasoningEffort)
+      }
+    }
   }
 
   @Published var dictatePrompt: String {
@@ -108,6 +120,8 @@ final class AppSettings: ObservableObject {
     baseURL = defaults.string(forKey: Key.baseURL) ?? "https://api.openai.com/v1"
     self.apiKey = apiKey ?? KeychainStore.string(for: Key.apiKey)
     model = defaults.string(forKey: Key.model) ?? ""
+    reasoningEffort =
+      defaults.string(forKey: Key.reasoningEffort).flatMap(ReasoningEffort.init) ?? .default
     dictatePrompt = defaults.string(forKey: Key.dictatePrompt) ?? Self.defaultDictatePrompt
     translatePrompt = defaults.string(forKey: Key.translatePrompt) ?? Self.defaultTranslatePrompt
     let savedDictateInstructions =

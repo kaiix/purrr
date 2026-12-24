@@ -71,6 +71,7 @@ final class AppModel: ObservableObject {
   private var pendingRetryID: UUID?
   private var sessionStartedAt: Date?
   private var clockTask: Task<Void, Never>?
+  private var connectionTestTask: Task<Void, Never>?
   private var escapeMonitor: Any?
   private var cancellables: Set<AnyCancellable> = []
   private var cleanupTimer: Timer?
@@ -212,6 +213,7 @@ final class AppModel: ObservableObject {
   deinit {
     for task in vocabularyReviewTasks.values { task.cancel() }
     clockTask?.cancel()
+    connectionTestTask?.cancel()
     cleanupTimer?.invalidate()
     if let escapeMonitor {
       NSEvent.removeMonitor(escapeMonitor)
@@ -499,21 +501,31 @@ final class AppModel: ObservableObject {
     }
   }
 
-  func testLLMConnection() {
+  @discardableResult
+  func testLLMConnection() -> Task<Void, Never>? {
+    connectionTestTask?.cancel()
+    connectionTestTask = nil
     guard settings.isLLMConfigured else {
       connectionTestStatus = .failed("Add a base URL, API key, and model first.")
-      return
+      return nil
     }
     connectionTestStatus = .testing
     let configuration = llmConfiguration()
-    Task {
+    let task = Task { [weak self] in
+      guard let self else { return }
       do {
-        try await textProcessor.validate(configuration: configuration)
-        connectionTestStatus = .succeeded
+        try await self.textProcessor.validate(configuration: configuration)
+        guard !Task.isCancelled else { return }
+        self.connectionTestTask = nil
+        self.connectionTestStatus = .succeeded
       } catch {
-        connectionTestStatus = .failed(error.localizedDescription)
+        guard !Task.isCancelled else { return }
+        self.connectionTestTask = nil
+        self.connectionTestStatus = .failed(error.localizedDescription)
       }
     }
+    connectionTestTask = task
+    return task
   }
 
   // Loaded models only suggest names: a model typed by hand is kept even when the provider
@@ -551,6 +563,12 @@ final class AppModel: ObservableObject {
   func invalidateLLMModels() {
     availableLLMModels = []
     modelListStatus = .idle
+    invalidateLLMConnectionTest()
+  }
+
+  func invalidateLLMConnectionTest() {
+    connectionTestTask?.cancel()
+    connectionTestTask = nil
     connectionTestStatus = .idle
   }
 
@@ -980,6 +998,7 @@ final class AppModel: ObservableObject {
       model: settings.model.trimmingCharacters(in: .whitespacesAndNewlines),
       dictatePrompt: settings.dictatePrompt.trimmingCharacters(in: .whitespacesAndNewlines),
       translatePrompt: settings.translatePrompt.trimmingCharacters(in: .whitespacesAndNewlines),
+      reasoningEffort: settings.reasoningEffort,
       vocabulary: includeVocabulary && settings.llmEnabled ? vocabulary.processingTerms : [],
       dictateInstructions: settings.dictateInstructions,
       translateInstructions: settings.translateInstructions

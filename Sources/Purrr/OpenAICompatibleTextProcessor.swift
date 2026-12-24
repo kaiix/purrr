@@ -6,6 +6,7 @@ struct LLMConfiguration {
   let model: String
   let dictatePrompt: String
   let translatePrompt: String
+  var reasoningEffort: ReasoningEffort = .default
   var vocabulary: [String] = []
   var dictateInstructions: [AdditionalInstruction] = []
   var translateInstructions: [AdditionalInstruction] = []
@@ -70,6 +71,15 @@ final class OpenAICompatibleTextProcessor: TextProcessor {
     let messages: [Message]
     let temperature: Double?
     let stream: Bool
+    let reasoningEffort: String?
+
+    enum CodingKeys: String, CodingKey {
+      case model
+      case messages
+      case temperature
+      case stream
+      case reasoningEffort = "reasoning_effort"
+    }
   }
 
   private struct ResponseBody: Decodable {
@@ -242,7 +252,8 @@ final class OpenAICompatibleTextProcessor: TextProcessor {
           Message(role: "user", content: userPayload),
         ],
         temperature: temperature,
-        stream: false
+        stream: false,
+        reasoningEffort: configuration.reasoningEffort.apiValue
       )
     )
 
@@ -290,8 +301,9 @@ final class OpenAICompatibleTextProcessor: TextProcessor {
   }
 
   private static func serverErrorMessage(from data: Data) -> String? {
-    guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-      let error = object["error"] as? [String: Any],
+    let raw = try? JSONSerialization.jsonObject(with: data)
+    let object = (raw as? [String: Any]) ?? (raw as? [[String: Any]])?.first
+    guard let error = object?["error"] as? [String: Any],
       let message = error["message"] as? String
     else {
       return nil
