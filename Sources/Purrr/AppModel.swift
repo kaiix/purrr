@@ -71,6 +71,9 @@ final class AppModel: ObservableObject {
   private var pendingRetryID: UUID?
   private var sessionStartedAt: Date?
   private var clockTask: Task<Void, Never>?
+  private var tailDrainTask: Task<Void, Never>?
+  private var activeTailDrain: TimeInterval = 0
+  private let tailDrainSleep: @Sendable (TimeInterval) async throws -> Void
   private var connectionTestTask: Task<Void, Never>?
   private var escapeMonitor: Any?
   private var cancellables: Set<AnyCancellable> = []
@@ -88,7 +91,10 @@ final class AppModel: ObservableObject {
     delivery: TextDeliveryService = TextDeliveryService(),
     audioRecorder: any RecordingInput = AudioRecorder(),
     speechEngine: any SpeechEngine = DoubaoImeSpeechEngine(),
-    textProcessor: any TextProcessor = OpenAICompatibleTextProcessor()
+    textProcessor: any TextProcessor = OpenAICompatibleTextProcessor(),
+    tailDrainSleep: @escaping @Sendable (TimeInterval) async throws -> Void = {
+      try await Task.sleep(for: .seconds($0))
+    }
   ) {
     self.settings = settings
     self.history = history
@@ -97,6 +103,7 @@ final class AppModel: ObservableObject {
     self.audioRecorder = audioRecorder
     self.speechEngine = speechEngine
     self.textProcessor = textProcessor
+    self.tailDrainSleep = tailDrainSleep
 
     vocabularyNotices.onEdit = { [weak self] id in
       self?.editVocabularyWord(id: id)
@@ -175,7 +182,7 @@ final class AppModel: ObservableObject {
     audioRecorder.onInterruption = { [weak self] id in
       DispatchQueue.main.async {
         guard let self, self.currentSessionID == id else { return }
-        self.stopRecording()
+        self.handleRecordingInterruption()
       }
     }
 
@@ -213,6 +220,7 @@ final class AppModel: ObservableObject {
   deinit {
     for task in vocabularyReviewTasks.values { task.cancel() }
     clockTask?.cancel()
+    tailDrainTask?.cancel()
     connectionTestTask?.cancel()
     cleanupTimer?.invalidate()
     if let escapeMonitor {
@@ -396,6 +404,7 @@ final class AppModel: ObservableObject {
 
   func cancelProcessing() {
     guard phase == .recognizing || phase == .processing else { return }
+    if tailDrainTask != nil { stopCapture() }
     speechEngine.cancel()
     // Results that arrive after this belong to a session that no longer exists.
     currentSessionID &+= 1
@@ -619,11 +628,12 @@ final class AppModel: ObservableObject {
       [weak self] result in
       guard let self, self.currentSessionID == sessionID, self.phase == .starting else { return }
       switch result {
-      case .success(let microphone):
+      case .success(let prepared):
         let readyAt = ProcessInfo.processInfo.systemUptime
         Self.startupLogger.info(
           "Recording ready (ms): audio=\((readyAt - speechStartedAt) * 1_000, format: .fixed(precision: 1)) total=\((readyAt - triggeredAt) * 1_000, format: .fixed(precision: 1))"
         )
+        self.activeTailDrain = prepared.tailDrain
         self.audioRecorder.startStreaming(sessionID: sessionID)
         self.phase = .recording
         self.sessionStartedAt = Date()
@@ -632,7 +642,9 @@ final class AppModel: ObservableObject {
           return
         }
         self.startClock()
-        if let message = self.microphoneFallback.message(chosen: chosen, used: microphone) {
+        if let message = self.microphoneFallback.message(
+          chosen: chosen, used: prepared.microphone)
+        {
           self.microphoneNotice.show(message)
         }
       case .failure(let error):
@@ -684,17 +696,58 @@ final class AppModel: ObservableObject {
     }
   }
 
+  private func handleRecordingInterruption() {
+    if phase == .starting {
+      finishWhenReady = true
+      return
+    }
+    if tailDrainTask != nil {
+      finishStopRecording()
+      return
+    }
+    guard phase == .recording else { return }
+    stopClock()
+    audioLevel.send(nil)
+    phase = .recognizing
+    statusMessage = "Waiting for final text"
+    finishStopRecording()
+  }
+
   private func stopRecording() {
     if phase == .starting {
       finishWhenReady = true
       return
     }
     guard phase == .recording else { return }
-    pendingRecording = audioRecorder.stop()
     stopClock()
     audioLevel.send(nil)
     phase = .recognizing
     statusMessage = "Waiting for final text"
+    let drain = activeTailDrain
+    guard drain > 0 else {
+      finishStopRecording()
+      return
+    }
+    let sleep = tailDrainSleep
+    tailDrainTask = Task { [weak self] in
+      do {
+        try await sleep(drain)
+      } catch {
+        return
+      }
+      guard !Task.isCancelled, let self else { return }
+      self.finishStopRecording()
+    }
+  }
+
+  private func stopCapture() {
+    tailDrainTask?.cancel()
+    tailDrainTask = nil
+    pendingRecording = audioRecorder.stop()
+  }
+
+  private func finishStopRecording() {
+    stopCapture()
     speechEngine.finish()
   }
 
@@ -718,8 +771,8 @@ final class AppModel: ObservableObject {
         abortStartup(failure: message)
         return
       }
-      if phase == .recording {
-        pendingRecording = audioRecorder.stop()
+      if phase == .recording || tailDrainTask != nil {
+        stopCapture()
         stopClock()
       }
       finishFailure(message, stage: .speechRecognition)
@@ -936,6 +989,9 @@ final class AppModel: ObservableObject {
 
   private func resetSession() {
     stopClock()
+    tailDrainTask?.cancel()
+    tailDrainTask = nil
+    activeTailDrain = 0
     phase = .idle
     activeMode = nil
     activeTargetLanguage = nil

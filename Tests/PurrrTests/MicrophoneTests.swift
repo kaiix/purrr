@@ -1,9 +1,67 @@
+import CoreAudio
 import XCTest
 
 @testable import Purrr
 
 @MainActor
 final class MicrophoneTests: XCTestCase {
+  func testTailDrainUsesCoreAudioLatencyForExternalDevicesAndBluetoothFloor() {
+    // Built-in microphones stay immediate even when DSP stream latency exceeds 50 ms.
+    XCTAssertEqual(
+      Microphone.tailDrainDuration(
+        transportType: kAudioDeviceTransportTypeBuiltIn, reportedInputLatency: 0.052),
+      0
+    )
+
+    // Low-latency wired USB microphones stay immediate.
+    XCTAssertEqual(
+      Microphone.tailDrainDuration(
+        transportType: kAudioDeviceTransportTypeUSB, reportedInputLatency: 0.015),
+      0
+    )
+
+    // Bluetooth HFP/LE gets a 150 ms floor when CoreAudio under-reports radio buffering,
+    // and respects higher reported latency up to the 250 ms cap.
+    XCTAssertEqual(
+      Microphone.tailDrainDuration(
+        transportType: kAudioDeviceTransportTypeBluetooth, reportedInputLatency: 0.03),
+      0.15, accuracy: 0.0001
+    )
+    XCTAssertEqual(
+      Microphone.tailDrainDuration(
+        transportType: kAudioDeviceTransportTypeBluetoothLE, reportedInputLatency: nil),
+      0.15, accuracy: 0.0001
+    )
+    XCTAssertEqual(
+      Microphone.tailDrainDuration(
+        transportType: kAudioDeviceTransportTypeBluetooth, reportedInputLatency: 0.19),
+      0.19, accuracy: 0.0001
+    )
+    XCTAssertEqual(
+      Microphone.tailDrainDuration(
+        transportType: kAudioDeviceTransportTypeBluetooth, reportedInputLatency: 1.0),
+      0.25, accuracy: 0.0001
+    )
+
+    // High-latency Continuity or buffered virtual inputs use their reported latency up to 250 ms.
+    XCTAssertEqual(
+      Microphone.tailDrainDuration(
+        transportType: kAudioDeviceTransportTypeContinuityCaptureWired,
+        reportedInputLatency: 0.138),
+      0.138, accuracy: 0.0001
+    )
+    XCTAssertEqual(
+      Microphone.tailDrainDuration(
+        transportType: kAudioDeviceTransportTypeVirtual, reportedInputLatency: 0.01),
+      0
+    )
+    XCTAssertEqual(
+      Microphone.tailDrainDuration(
+        transportType: kAudioDeviceTransportTypeVirtual, reportedInputLatency: 0.5),
+      0.25, accuracy: 0.0001
+    )
+  }
+
   func testChoiceIsRememberedUntilSystemDefaultIsChosenAgain() throws {
     let name = "MicrophoneTests.\(UUID().uuidString)"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
