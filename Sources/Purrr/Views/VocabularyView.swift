@@ -211,13 +211,14 @@ private struct VocabularyWordRow: View {
   @ObservedObject var vocabulary: VocabularyStore
   @Binding var editingWordID: UUID?
   @State private var editedTerm = ""
+  @State private var editedMishearings = ""
   @State private var errorMessage: String?
   @FocusState private var termIsFocused: Bool
 
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
-      HStack(spacing: 8) {
-        if editingWordID == word.id {
+      if editingWordID == word.id {
+        HStack(spacing: 8) {
           TextField("Word", text: $editedTerm)
             .labelsHidden()
             .textFieldStyle(.roundedBorder)
@@ -230,13 +231,35 @@ private struct VocabularyWordRow: View {
             editingWordID = nil
             errorMessage = nil
           }
-        } else {
-          Text(word.term)
-          if isUnchecked {
-            Text("Not checked · not used yet")
-              .font(.caption)
-              .foregroundStyle(.orange)
-              .help("Edit and save this word to start using it.")
+        }
+        .frame(minHeight: 22)
+        TextField(
+          "Heard as", text: $editedMishearings,
+          prompt: Text("Heard as (optional, comma-separated)")
+        )
+        .labelsHidden()
+        .textFieldStyle(.roundedBorder)
+        .font(.callout)
+        .onSubmit(save)
+        .accessibilityLabel("Heard as for \(word.term)")
+      } else {
+        HStack(spacing: 8) {
+          VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8) {
+              Text(word.term)
+              if isUnchecked {
+                Text("Not checked · not used yet")
+                  .font(.caption)
+                  .foregroundStyle(.orange)
+                  .help("Edit and save this word to start using it.")
+              }
+            }
+            if !word.mishearings.isEmpty {
+              Text("Heard as: \(word.mishearings.joined(separator: ", "))")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+            }
           }
           Spacer()
           Group {
@@ -255,11 +278,11 @@ private struct VocabularyWordRow: View {
           }
           .foregroundStyle(.secondary)
         }
-      }
-      .frame(minHeight: 22)
-      .contentShape(Rectangle())
-      .onTapGesture(count: 2) {
-        if editingWordID != word.id { startEditing() }
+        .frame(minHeight: 22)
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) {
+          startEditing()
+        }
       }
       if let errorMessage {
         Text(errorMessage).font(.callout).foregroundStyle(.red)
@@ -269,6 +292,7 @@ private struct VocabularyWordRow: View {
     .onChange(of: editingWordID, initial: true) { _, id in
       if id == word.id {
         editedTerm = word.term
+        editedMishearings = word.mishearings.joined(separator: ", ")
         errorMessage = nil
       }
     }
@@ -281,12 +305,14 @@ private struct VocabularyWordRow: View {
 
   private func startEditing() {
     editedTerm = word.term
+    editedMishearings = word.mishearings.joined(separator: ", ")
     editingWordID = word.id
   }
 
   private func save() {
     perform {
-      try vocabulary.update(word, term: editedTerm)
+      try vocabulary.update(
+        word, term: editedTerm, mishearings: VocabularyStore.parseMishearings(editedMishearings))
       editingWordID = nil
     }
   }

@@ -126,7 +126,9 @@ final class VocabularyNoticeController: ObservableObject {
       guard vocabulary.collectsEdits else { continue }
       switch next {
       case .added(let batch):
-        let words = batch.filter { vocabulary.words.contains($0) }
+        let words = batch.filter { addedWord in
+          vocabulary.words.contains { $0.id == addedWord.id && $0.term == addedWord.term }
+        }
         guard !words.isEmpty else { continue }
         notice = .added(words)
       case .suggestion(let candidate):

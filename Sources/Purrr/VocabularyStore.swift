@@ -9,13 +9,57 @@ struct VocabularyWord: Identifiable, Codable, Equatable {
 
   let id: UUID
   var term: String
+  var mishearings: [String] = []
   var source: Source
   let createdAt: Date
   var reviewedByLLM: Bool? = nil
+
+  private enum CodingKeys: String, CodingKey {
+    case id, term, mishearings, source, createdAt, reviewedByLLM
+  }
+
+  init(
+    id: UUID,
+    term: String,
+    mishearings: [String] = [],
+    source: Source,
+    createdAt: Date,
+    reviewedByLLM: Bool? = nil
+  ) {
+    self.id = id
+    self.term = term
+    self.mishearings = mishearings
+    self.source = source
+    self.createdAt = createdAt
+    self.reviewedByLLM = reviewedByLLM
+  }
+
+  init(from decoder: Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    id = try values.decode(UUID.self, forKey: .id)
+    term = try values.decode(String.self, forKey: .term)
+    mishearings = try values.decodeIfPresent([String].self, forKey: .mishearings) ?? []
+    source = try values.decode(Source.self, forKey: .source)
+    createdAt = try values.decode(Date.self, forKey: .createdAt)
+    reviewedByLLM = try values.decodeIfPresent(Bool.self, forKey: .reviewedByLLM)
+  }
+
+  func encode(to encoder: Encoder) throws {
+    var values = encoder.container(keyedBy: CodingKeys.self)
+    try values.encode(id, forKey: .id)
+    try values.encode(term, forKey: .term)
+    if !mishearings.isEmpty {
+      try values.encode(mishearings, forKey: .mishearings)
+    }
+    try values.encode(source, forKey: .source)
+    try values.encode(createdAt, forKey: .createdAt)
+    try values.encodeIfPresent(reviewedByLLM, forKey: .reviewedByLLM)
+  }
 }
 
 enum VocabularyError: LocalizedError {
   case invalidTerm
+  case invalidMishearing
   case duplicateTerm
   case unreadableStorage
   case wordChanged
@@ -23,6 +67,8 @@ enum VocabularyError: LocalizedError {
   var errorDescription: String? {
     switch self {
     case .invalidTerm: "Use up to 60 characters on one line."
+    case .invalidMishearing:
+      "Use up to 8 “Heard as” entries (2–60 characters with a letter, not another saved word)."
     case .duplicateTerm: "Already in your vocabulary."
     case .unreadableStorage: "Couldn’t read the vocabulary file. Nothing was changed."
     case .wordChanged:
@@ -72,13 +118,33 @@ final class VocabularyStore: ObservableObject {
   private var canWrite = true
   private var activeReviews = 0
 
-  /// The existing collection switch also controls vocabulary use during processing.
-  var processingTerms: [String] {
+  static let maximumMishearingsPerWord = 8
+  static let mishearingSeparators = CharacterSet(charactersIn: ",，、;；")
+
+  private var eligibleWords: [VocabularyWord] {
     guard collectsEdits else { return [] }
     // Keep model input order independent of the newest-first display order.
     return snapshot.words.filter { $0.source != .autoAdded || $0.reviewedByLLM == true }
       .sorted { $0.term.localizedStandardCompare($1.term) == .orderedAscending }
-      .map(\.term)
+  }
+
+  /// The existing collection switch also controls vocabulary use during processing.
+  var processingTerms: [String] {
+    eligibleWords.map(\.term)
+  }
+
+  var processingMishearings: [String: [String]] {
+    let eligible = eligibleWords
+    let canonicalKeys = Set(eligible.map { Self.key($0.term) })
+    var result: [String: [String]] = [:]
+    for word in eligible where !word.mishearings.isEmpty {
+      let valid = sanitizedMishearingsForProcessing(
+        word.mishearings, term: word.term, canonicalKeys: canonicalKeys)
+      if !valid.isEmpty {
+        result[word.term] = valid
+      }
+    }
+    return result
   }
 
   var unreviewedCandidates: [VocabularyCandidate] {
@@ -157,8 +223,17 @@ final class VocabularyStore: ObservableObject {
   }
 
   func confirm(_ candidate: VocabularyCandidate, term: String) throws {
+    let cleaned = try validatedTerm(term)
+    let existingTerms = Set(words.map { Self.key($0.term) })
+    // Compare against the raw observed candidate rather than the published suggestion, whose
+    // `correctedTerm` may already have been expanded by semantic review (e.g. "auday" -> "auday Pro").
+    let rawCandidate = observedCandidates.first { $0.id == candidate.id } ?? candidate
+    let mishearings =
+      learnedMishearing(from: rawCandidate, forTerm: cleaned, existingTerms: existingTerms).map {
+        [$0]
+      } ?? []
     try add(
-      term, source: .confirmedEdit, candidateID: candidate.id,
+      cleaned, mishearings: mishearings, source: .confirmedEdit, candidateID: candidate.id,
       reviewed: candidate.isSemanticallyReviewed)
   }
 
@@ -182,7 +257,7 @@ final class VocabularyStore: ObservableObject {
     guard collectsEdits else { return [] }
     try VocabularySemanticReview.validate(decisions, candidates: proposals)
     var next = snapshot
-    var approved: [VocabularyCandidate] = []
+    var approved: [(proposal: VocabularyCandidate, term: String)] = []
     for decision in decisions {
       guard let proposal = proposals.first(where: { $0.id == decision.candidateID }),
         observedCandidates.contains(proposal),
@@ -190,30 +265,44 @@ final class VocabularyStore: ObservableObject {
       else { continue }
       next.reviewResults[proposal.id] = decision
       if decision.action == .termCorrection, let term = decision.term {
-        var reviewed = proposal
-        reviewed.correctedTerm = term
-        reviewed.isSemanticallyReviewed = true
-        approved.append(reviewed)
+        approved.append((proposal, term))
       }
     }
     var existing = Set(words.map { Self.key($0.term) })
     var added: [VocabularyWord] = []
-    for candidate in automaticallyAdd ? approved : [] {
-      let key = Self.key(candidate.correctedTerm)
+    for (proposal, approvedTerm) in automaticallyAdd ? approved : [] {
+      let key = Self.key(approvedTerm)
       if existing.contains(key) {
-        // Suppress duplicate evidence in the same batch as a newly added word.
-        if added.contains(where: { Self.key($0.term) == key }) {
-          next.dismissedCandidateIDs.insert(candidate.id)
+        if let index = next.words.firstIndex(where: { Self.key($0.term) == key }),
+          next.words[index].source != .autoAdded || next.words[index].reviewedByLLM == true,
+          let mishearing = learnedMishearing(
+            from: proposal, forTerm: next.words[index].term, existingTerms: existing),
+          next.words[index].mishearings.count < Self.maximumMishearingsPerWord,
+          !next.words[index].mishearings.contains(where: { Self.key($0) == Self.key(mishearing) })
+        {
+          next.words[index].mishearings.append(mishearing)
+          next.dismissedCandidateIDs.insert(proposal.id)
+          if let addedIndex = added.firstIndex(where: { $0.id == next.words[index].id }) {
+            added[addedIndex] = next.words[index]
+          }
+        } else if added.contains(where: { Self.key($0.term) == key }) {
+          // Suppress duplicate evidence in the same batch as a newly added word.
+          next.dismissedCandidateIDs.insert(proposal.id)
         }
         continue
       }
-      let term = try validatedTerm(candidate.correctedTerm)
+      let term = try validatedTerm(approvedTerm)
+      let mishearings =
+        learnedMishearing(from: proposal, forTerm: term, existingTerms: existing).map { [$0] }
+        ?? []
+      pruneMishearing(matchingKey: key, in: &next.words)
       let word = VocabularyWord(
-        id: UUID(), term: term, source: .autoAdded, createdAt: now, reviewedByLLM: true)
+        id: UUID(), term: term, mishearings: mishearings, source: .autoAdded, createdAt: now,
+        reviewedByLLM: true)
       added.append(word)
       next.words.append(word)
       existing.insert(key)
-      next.dismissedCandidateIDs.insert(candidate.id)
+      next.dismissedCandidateIDs.insert(proposal.id)
     }
     guard next != snapshot else { return [] }
     // Persist every successful decision, even when no word is accepted or newly added.
@@ -224,8 +313,16 @@ final class VocabularyStore: ObservableObject {
 
   func undoAutoAdded(_ added: [VocabularyWord]) throws {
     guard !added.isEmpty else { return }
-    // Never delete another word or a spelling the user has edited in the meantime.
-    guard added.allSatisfy({ $0.source == .autoAdded && words.contains($0) }) else {
+    // Never delete another word or a spelling the user has edited in the meantime. Ignore
+    // automatic mishearing additions so a follow-up batch cannot break Undo.
+    guard
+      added.allSatisfy({ original in
+        original.source == .autoAdded
+          && words.contains {
+            $0.id == original.id && $0.source == .autoAdded && $0.term == original.term
+          }
+      })
+    else {
       throw VocabularyError.wordChanged
     }
     let ids = Set(added.map(\.id))
@@ -235,11 +332,21 @@ final class VocabularyStore: ObservableObject {
     try save(next)
   }
 
-  func update(_ word: VocabularyWord, term: String) throws {
+  func update(_ word: VocabularyWord, term: String, mishearings: [String]? = nil) throws {
     let cleaned = try validatedTerm(term, excluding: word.id)
+    let otherTerms = Set(words.filter { $0.id != word.id }.map { Self.key($0.term) })
+    let updatedMishearings: [String]
+    if let mishearings {
+      updatedMishearings = try validatedMishearings(
+        mishearings, forTerm: cleaned, otherTerms: otherTerms)
+    } else {
+      updatedMishearings = word.mishearings.filter { Self.key($0) != Self.key(cleaned) }
+    }
     var next = snapshot
     guard let index = next.words.firstIndex(where: { $0.id == word.id }) else { return }
+    pruneMishearing(matchingKey: Self.key(cleaned), in: &next.words, excludingID: word.id)
     next.words[index].term = cleaned
+    next.words[index].mishearings = updatedMishearings
     if word.source == .autoAdded && word.reviewedByLLM != true {
       // Explicitly saving a legacy spelling is a manual confirmation, not LLM approval.
       next.words[index].source = .manual
@@ -260,15 +367,100 @@ final class VocabularyStore: ObservableObject {
   }
 
   private func add(
-    _ term: String, source: VocabularyWord.Source, candidateID: String?, reviewed: Bool? = nil
+    _ term: String, mishearings: [String] = [], source: VocabularyWord.Source,
+    candidateID: String?, reviewed: Bool? = nil
   ) throws {
     let cleaned = try validatedTerm(term)
+    let otherTerms = Set(words.map { Self.key($0.term) })
+    let cleanedMishearings = try validatedMishearings(
+      mishearings, forTerm: cleaned, otherTerms: otherTerms)
     var next = snapshot
+    pruneMishearing(matchingKey: Self.key(cleaned), in: &next.words)
     next.words.append(
       VocabularyWord(
-        id: UUID(), term: cleaned, source: source, createdAt: Date(), reviewedByLLM: reviewed))
+        id: UUID(), term: cleaned, mishearings: cleanedMishearings, source: source,
+        createdAt: Date(), reviewedByLLM: reviewed))
     if let candidateID { next.dismissedCandidateIDs.insert(candidateID) }
     try save(next)
+  }
+
+  /// Splits user input separated by ASCII/CJK commas, Chinese list commas, or semicolons.
+  static func parseMishearings(_ text: String) -> [String] {
+    text.components(separatedBy: mishearingSeparators)
+      .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+      .filter { !$0.isEmpty }
+  }
+
+  private func validatedMishearings(
+    _ values: [String], forTerm term: String, otherTerms: Set<String>
+  ) throws -> [String] {
+    let termKey = Self.key(term)
+    var result: [String] = []
+    var seen = Set<String>()
+    for value in values {
+      let cleaned = try validatedMishearing(value)
+      let key = Self.key(cleaned)
+      // Silently drop an entry matching the word's own spelling (e.g. when renaming a word to
+      // one of its previous mishearings).
+      guard key != termKey else { continue }
+      guard !otherTerms.contains(key) else { throw VocabularyError.invalidMishearing }
+      guard seen.insert(key).inserted else { continue }
+      guard result.count < Self.maximumMishearingsPerWord else {
+        throw VocabularyError.invalidMishearing
+      }
+      result.append(cleaned)
+    }
+    return result
+  }
+
+  private func validatedMishearing(_ value: String) throws -> String {
+    let cleaned = value.trimmingCharacters(in: .whitespacesAndNewlines)
+      .precomposedStringWithCanonicalMapping
+    guard (2...60).contains(cleaned.count),
+      cleaned.contains(where: \.isLetter),
+      !cleaned.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
+      !cleaned.unicodeScalars.contains(where: { Self.mishearingSeparators.contains($0) })
+    else { throw VocabularyError.invalidMishearing }
+    return cleaned
+  }
+
+  private func sanitizedMishearingsForProcessing(
+    _ values: [String], term: String, canonicalKeys: Set<String>
+  ) -> [String] {
+    let termKey = Self.key(term)
+    var result: [String] = []
+    var seen = Set<String>()
+    for value in values {
+      guard let cleaned = try? validatedMishearing(value) else { continue }
+      let key = Self.key(cleaned)
+      guard key != termKey, !canonicalKeys.contains(key), seen.insert(key).inserted else {
+        continue
+      }
+      result.append(cleaned)
+      if result.count == Self.maximumMishearingsPerWord { break }
+    }
+    return result
+  }
+
+  private func pruneMishearing(
+    matchingKey key: String, in words: inout [VocabularyWord], excludingID: UUID? = nil
+  ) {
+    for index in words.indices where words[index].id != excludingID {
+      words[index].mishearings.removeAll { Self.key($0) == key }
+    }
+  }
+
+  private func learnedMishearing(
+    from candidate: VocabularyCandidate, forTerm term: String, existingTerms: Set<String>
+  ) -> String? {
+    // Only record the observed fragment when it maps to the full canonical term, not a partial
+    // piece of a multi-word expansion (such as "Audey" -> "auday Pro").
+    guard Self.key(candidate.correctedTerm) == Self.key(term),
+      let cleaned = try? validatedMishearing(candidate.originalTerm),
+      Self.key(cleaned) != Self.key(term),
+      !existingTerms.contains(Self.key(cleaned))
+    else { return nil }
+    return cleaned
   }
 
   private func validatedTerm(_ term: String, excluding id: UUID? = nil) throws -> String {
