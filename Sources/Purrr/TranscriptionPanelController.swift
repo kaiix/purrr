@@ -85,8 +85,80 @@ final class TranscriptionPanelController {
     }
   }
 
+  static func activeScreenIndex(
+    screenFrames: [CGRect],
+    focusedWindowAXFrame: CGRect?,
+    mouseLocation: NSPoint,
+    mainScreenIndex: Int? = nil,
+    screensHaveSeparateSpaces: Bool = false
+  ) -> Int? {
+    guard
+      let primaryHeight =
+        (screenFrames.first(where: { $0.origin == .zero }) ?? screenFrames.first)?.height
+    else { return nil }
+    if let axFrame = focusedWindowAXFrame?.standardized, axFrame.width > 0, axFrame.height > 0 {
+      let cocoaFrame = CGRect(
+        x: axFrame.minX,
+        y: primaryHeight - axFrame.maxY,
+        width: axFrame.width,
+        height: axFrame.height
+      )
+      var bestIndex: Int?
+      var bestArea: CGFloat = 0
+      for (index, frame) in screenFrames.enumerated() {
+        let overlap = cocoaFrame.intersection(frame)
+        guard !overlap.isNull else { continue }
+        let area = overlap.width * overlap.height
+        if area > bestArea {
+          bestArea = area
+          bestIndex = index
+        }
+      }
+      if let bestIndex { return bestIndex }
+    }
+    if screensHaveSeparateSpaces, let mainScreenIndex,
+      screenFrames.indices.contains(mainScreenIndex)
+    {
+      return mainScreenIndex
+    }
+    if let index = screenFrames.firstIndex(where: { $0.contains(mouseLocation) }) {
+      return index
+    }
+    if let mainScreenIndex, screenFrames.indices.contains(mainScreenIndex) {
+      return mainScreenIndex
+    }
+    return 0
+  }
+
+  /// Prefer the screen containing the frontmost app's focused window so floating panels
+  /// appear where the user is typing on multi-monitor setups.
+  static func activeScreen() -> NSScreen? {
+    let screens = NSScreen.screens
+    guard screens.count > 1 else { return screens.first }
+    let frontmost = NSWorkspace.shared.frontmostApplication
+    if frontmost?.processIdentifier == ProcessInfo.processInfo.processIdentifier,
+      let ownScreen = NSApp.keyWindow?.screen ?? NSApp.mainWindow?.screen
+    {
+      return ownScreen
+    }
+    let axFrame = frontmost.flatMap {
+      AccessibilityReader.focusedWindowFrame(for: $0.processIdentifier)
+    }
+    let mainIndex = NSScreen.main.flatMap { screens.firstIndex(of: $0) }
+    if let index = activeScreenIndex(
+      screenFrames: screens.map(\.frame),
+      focusedWindowAXFrame: axFrame,
+      mouseLocation: NSEvent.mouseLocation,
+      mainScreenIndex: mainIndex,
+      screensHaveSeparateSpaces: NSScreen.screensHaveSeparateSpaces
+    ) {
+      return screens[index]
+    }
+    return NSScreen.main ?? screens.first
+  }
+
   private func position() {
-    let screen = NSScreen.main ?? NSScreen.screens.first
+    let screen = Self.activeScreen()
     guard let visible = screen?.visibleFrame else { return }
     let origin = NSPoint(
       x: (visible.midX - panel.frame.width / 2).rounded(),

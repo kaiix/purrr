@@ -285,6 +285,90 @@ final class TranscriptionPanelTests: XCTestCase {
 
     XCTAssertTrue(NSScreen.screens.contains { $0.visibleFrame.contains(panel.frame) })
   }
+
+  @MainActor
+  func testActiveScreenIndexFollowsFocusedWindowAcrossMultiMonitorLayouts() {
+    let primary = CGRect(x: 0, y: 0, width: 1728, height: 1117)
+    let externalAbove = CGRect(x: 0, y: 1117, width: 2560, height: 1440)
+    let externalRight = CGRect(x: 1728, y: 0, width: 2560, height: 1440)
+    let screens = [primary, externalAbove, externalRight]
+
+    // AX origin is top-left of primary display (y increases downward):
+    // a window centered at AX y = -600 flips to Cocoa y = 1117 - (-600) = 1717 -> externalAbove.
+    XCTAssertEqual(
+      TranscriptionPanelController.activeScreenIndex(
+        screenFrames: screens,
+        focusedWindowAXFrame: CGRect(x: 400, y: -900, width: 1000, height: 600),
+        mouseLocation: NSPoint(x: 100, y: 100)
+      ),
+      1
+    )
+
+    // Focused window on the right monitor overrides pointer on primary monitor.
+    XCTAssertEqual(
+      TranscriptionPanelController.activeScreenIndex(
+        screenFrames: screens,
+        focusedWindowAXFrame: CGRect(x: 2000, y: 200, width: 800, height: 600),
+        mouseLocation: NSPoint(x: 100, y: 100)
+      ),
+      2
+    )
+
+    // When AX window frame is unavailable without separate spaces, fall back to the pointer screen
+    // rather than NSScreen.main (which stays fixed on the primary display).
+    XCTAssertEqual(
+      TranscriptionPanelController.activeScreenIndex(
+        screenFrames: screens,
+        focusedWindowAXFrame: nil,
+        mouseLocation: NSPoint(x: 2200, y: 500),
+        mainScreenIndex: 0,
+        screensHaveSeparateSpaces: false
+      ),
+      2
+    )
+
+    // With separate spaces enabled and no AX window frame, prefer NSScreen.main over a pointer
+    // left behind on another display.
+    XCTAssertEqual(
+      TranscriptionPanelController.activeScreenIndex(
+        screenFrames: screens,
+        focusedWindowAXFrame: nil,
+        mouseLocation: NSPoint(x: 100, y: 100),
+        mainScreenIndex: 2,
+        screensHaveSeparateSpaces: true
+      ),
+      2
+    )
+
+    // A window dragged partly off-screen whose center lies outside all displays still picks the
+    // screen holding the largest visible portion instead of jumping to the pointer screen.
+    XCTAssertEqual(
+      TranscriptionPanelController.activeScreenIndex(
+        screenFrames: screens,
+        focusedWindowAXFrame: CGRect(x: 3900, y: 200, width: 1000, height: 600),
+        mouseLocation: NSPoint(x: 100, y: 100)
+      ),
+      2
+    )
+
+    // A zero-sized AX frame at (0, 0) must not flip onto a display arranged directly above primary.
+    XCTAssertEqual(
+      TranscriptionPanelController.activeScreenIndex(
+        screenFrames: screens,
+        focusedWindowAXFrame: .zero,
+        mouseLocation: NSPoint(x: 2200, y: 500)
+      ),
+      2
+    )
+
+    XCTAssertNil(
+      TranscriptionPanelController.activeScreenIndex(
+        screenFrames: [],
+        focusedWindowAXFrame: CGRect(x: 100, y: 100, width: 400, height: 300),
+        mouseLocation: NSPoint(x: 100, y: 100)
+      )
+    )
+  }
 }
 
 @MainActor

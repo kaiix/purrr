@@ -140,7 +140,7 @@ final class VocabularyNoticeController: ObservableObject {
 
   private func show() {
     if panel == nil { panel = makePanel() }
-    guard let panel, let frame = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame else {
+    guard let panel, let frame = TranscriptionPanelController.activeScreen()?.visibleFrame else {
       return
     }
     panel.setFrameOrigin(
