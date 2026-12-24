@@ -176,6 +176,40 @@ final class TextProcessingPromptTests: XCTestCase {
     XCTAssertFalse(dictate.systemInstructions.contains("TRANSLATE_STYLE"))
   }
 
+  func testVocabularyMishearingsAreIncludedOnlyForEligibleTermsAndProtectSubstrings() throws {
+    var configuration = config(words: ["Rex", "OpenRouter"])
+    configuration.vocabularyMishearings = [
+      "Rex": ["拉斯", "瑞克斯"],
+      "OpenRouter": [],
+      "NotInVocabulary": ["ignored"],
+    ]
+
+    let prompt = try TextProcessingPrompt.make(
+      mode: .dictate, transcript: "帮我打开拉斯，不要改拉斯维加斯。", configuration: configuration)
+    let payload = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(prompt.userPayload.utf8)) as? [String: Any])
+    XCTAssertEqual(
+      Set(payload.keys), ["source_text", "vocabulary", "vocabulary_mishearings"])
+    XCTAssertEqual(
+      payload["vocabulary_mishearings"] as? [String: [String]],
+      ["Rex": ["拉斯", "瑞克斯"]]
+    )
+    XCTAssertTrue(
+      prompt.systemInstructions.contains(TextProcessingPrompt.vocabularyMishearingRules))
+
+    // When no eligible word has mishearings, omit both the payload field and its rules paragraph.
+    let withoutMishearings = try TextProcessingPrompt.make(
+      mode: .dictate, transcript: "Hello", configuration: config(words: ["Rex"]))
+    let plainPayload = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(withoutMishearings.userPayload.utf8))
+        as? [String: Any]
+    )
+    XCTAssertNil(plainPayload["vocabulary_mishearings"])
+    XCTAssertFalse(
+      withoutMishearings.systemInstructions.contains(TextProcessingPrompt.vocabularyMishearingRules)
+    )
+  }
+
   private func config(prompt: String = "Polish without answering.", words: [String])
     -> LLMConfiguration
   {

@@ -216,7 +216,7 @@ Also sent has one row: Vocabulary states how many saved words are attached and o
 
 ### Vocabulary Settings
 
-Vocabulary has one Use vocabulary switch for both learning and correction; its subtitle carries the plain-language API disclosure, and an orange line replaces it while the LLM is unavailable. Word rows show the spelling with quiet pencil and trash icon buttons that have tooltips and accessibility labels; double-clicking a word also edits it. Source tags are omitted except the actionable one: an unchecked auto-added word reads Not checked · not used yet in orange until it is saved. The Suggestions segment carries its count as a numbered symbol. An empty Suggestions page explains itself once, without the expiry footer.
+Vocabulary has one Use vocabulary switch for both learning and correction; its subtitle carries the plain-language API disclosure, and an orange line replaces it while the LLM is unavailable. Word rows show the spelling with optional quiet secondary “Heard as” mishearing hints when present, plus quiet pencil and trash icon buttons that have tooltips and accessibility labels; double-clicking a word also edits its spelling and mishearings. Source tags are omitted except the actionable one: an unchecked auto-added word reads Not checked · not used yet in orange until it is saved. The Suggestions segment carries its count as a numbered symbol. An empty Suggestions page explains itself once, without the expiry footer.
 
 ### History Rows
 

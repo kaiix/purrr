@@ -92,11 +92,13 @@ struct LLMPromptEditorView: View {
     .background(FormScrollIndicators())
     .sheet(isPresented: $showsRules) {
       PromptDetailsView(
-        mode: mode, prompt: currentPreview, rulesOnly: true, llmAvailable: llmAvailable)
+        mode: mode, prompt: currentPreview, rulesOnly: true, llmAvailable: llmAvailable,
+        includeMishearingRules: !vocabulary.processingMishearings.isEmpty)
     }
     .sheet(isPresented: $showsPreview) {
       PromptDetailsView(
-        mode: mode, prompt: currentPreview, rulesOnly: false, llmAvailable: llmAvailable)
+        mode: mode, prompt: currentPreview, rulesOnly: false, llmAvailable: llmAvailable,
+        includeMishearingRules: !vocabulary.processingMishearings.isEmpty)
     }
   }
 
@@ -151,6 +153,7 @@ struct LLMPromptEditorView: View {
       baseURL: "", apiKey: "", model: "",
       dictatePrompt: dictatePrompt, translatePrompt: translatePrompt,
       vocabulary: llmAvailable ? vocabulary.processingTerms : [],
+      vocabularyMishearings: llmAvailable ? vocabulary.processingMishearings : [:],
       dictateInstructions: dictateInstructions, translateInstructions: translateInstructions)
     return try? TextProcessingPrompt.make(
       mode: mode, transcript: "Please open the AllDay app on my Mac.",
@@ -163,6 +166,7 @@ private struct PromptDetailsView: View {
   let prompt: TextProcessingPrompt?
   let rulesOnly: Bool
   let llmAvailable: Bool
+  let includeMishearingRules: Bool
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
@@ -186,7 +190,10 @@ private struct PromptDetailsView: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 18) {
           if rulesOnly {
-            block("\(mode.title) rules", TextProcessingPrompt.instructionsForVocabulary(mode: mode))
+            block(
+              "\(mode.title) rules",
+              TextProcessingPrompt.instructionsForVocabulary(
+                mode: mode, includeMishearings: includeMishearingRules))
           } else if let prompt {
             if prompt.isPassthrough {
               Text("This configuration returns raw text without an LLM request.")

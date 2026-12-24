@@ -1056,6 +1056,8 @@ final class AppModel: ObservableObject {
       translatePrompt: settings.translatePrompt.trimmingCharacters(in: .whitespacesAndNewlines),
       reasoningEffort: settings.reasoningEffort,
       vocabulary: includeVocabulary && settings.llmEnabled ? vocabulary.processingTerms : [],
+      vocabularyMishearings: includeVocabulary && settings.llmEnabled
+        ? vocabulary.processingMishearings : [:],
       dictateInstructions: settings.dictateInstructions,
       translateInstructions: settings.translateInstructions
     )

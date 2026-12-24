@@ -8,6 +8,7 @@ struct LLMConfiguration {
   let translatePrompt: String
   var reasoningEffort: ReasoningEffort = .default
   var vocabulary: [String] = []
+  var vocabularyMishearings: [String: [String]] = [:]
   var dictateInstructions: [AdditionalInstruction] = []
   var translateInstructions: [AdditionalInstruction] = []
 

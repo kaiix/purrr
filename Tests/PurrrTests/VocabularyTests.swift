@@ -309,6 +309,156 @@ final class VocabularyTests: XCTestCase {
     XCTAssertTrue(store.candidates.isEmpty)
   }
 
+  @MainActor
+  func testMishearingsPersistValidateEditAndRespectEligibility() throws {
+    let root = temporaryStorage()
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let legacyJSON = """
+      {
+        "words": [
+          {"id":"00000000-0000-0000-0000-000000000001","term":"Legacy","source":"autoAdded","createdAt":"2026-10-17T08:00:00Z","mishearings":["Leggy"]},
+          {"id":"00000000-0000-0000-0000-000000000002","term":"Orbit","source":"manual","createdAt":"2026-10-17T09:00:00Z"}
+        ],
+        "dismissedCandidateIDs": [],
+        "collectsEdits": true
+      }
+      """
+    try Data(legacyJSON.utf8).write(to: root.appendingPathComponent("vocabulary.json"))
+
+    let store = VocabularyStore(storageURL: root)
+    XCTAssertEqual(store.words.first { $0.term == "Orbit" }?.mishearings, [])
+    XCTAssertTrue(
+      store.processingMishearings.isEmpty,
+      "Unchecked legacy auto-added words must not leak mishearings into requests")
+
+    try store.add("Rex")
+    let rex = try XCTUnwrap(store.words.first { $0.term == "Rex" })
+    let parsed = VocabularyStore.parseMishearings(" 拉斯、瑞克斯；雷克斯, 拉斯； ")
+    XCTAssertEqual(parsed, ["拉斯", "瑞克斯", "雷克斯", "拉斯"])
+
+    try store.update(rex, term: "Rex", mishearings: parsed)
+    XCTAssertEqual(
+      store.words.first { $0.id == rex.id }?.mishearings, ["拉斯", "瑞克斯", "雷克斯"])
+    XCTAssertEqual(store.processingMishearings, ["Rex": ["拉斯", "瑞克斯", "雷克斯"]])
+
+    let reloaded = VocabularyStore(storageURL: root)
+    XCTAssertEqual(reloaded.processingMishearings, ["Rex": ["拉斯", "瑞克斯", "雷克斯"]])
+    try reloaded.setCollectsEdits(false)
+    XCTAssertTrue(reloaded.processingMishearings.isEmpty)
+    try reloaded.setCollectsEdits(true)
+
+    let savedRex = try XCTUnwrap(reloaded.words.first { $0.id == rex.id })
+    XCTAssertThrowsError(try reloaded.update(savedRex, term: "Rex", mishearings: ["a"]))
+    XCTAssertThrowsError(try reloaded.update(savedRex, term: "Rex", mishearings: ["123"]))
+    XCTAssertThrowsError(try reloaded.update(savedRex, term: "Rex", mishearings: ["bad\nline"]))
+    XCTAssertThrowsError(try reloaded.update(savedRex, term: "Rex", mishearings: ["Ray, Ks"]))
+    XCTAssertThrowsError(try reloaded.update(savedRex, term: "Rex", mishearings: ["Orbit"]))
+    XCTAssertThrowsError(
+      try reloaded.update(
+        savedRex, term: "Rex",
+        mishearings: ["h1", "h2", "h3", "h4", "h5", "h6", "h7", "h8", "h9"]))
+
+    // Adding a word matching another word's mishearing prunes the conflicting mishearing.
+    try reloaded.add("雷克斯")
+    XCTAssertEqual(reloaded.words.first { $0.id == rex.id }?.mishearings, ["拉斯", "瑞克斯"])
+
+    // Renaming a word through the UI path (with an explicit mishearings list that still contains
+    // the new spelling) drops the now-redundant entry cleanly instead of failing.
+    let updatedRex = try XCTUnwrap(reloaded.words.first { $0.id == rex.id })
+    try reloaded.update(updatedRex, term: "拉斯", mishearings: ["拉斯", "瑞克斯"])
+    XCTAssertEqual(reloaded.words.first { $0.id == rex.id }?.mishearings, ["瑞克斯"])
+
+    // Clearing mishearings omits the field from persisted JSON.
+    let renamed = try XCTUnwrap(reloaded.words.first { $0.id == rex.id })
+    try reloaded.update(renamed, term: "Rex", mishearings: [])
+    let diskJSON = try String(
+      contentsOf: root.appendingPathComponent("vocabulary.json"), encoding: .utf8)
+    XCTAssertEqual(diskJSON.components(separatedBy: "\"mishearings\"").count - 1, 1)
+
+    // Hand-edited files with over-cap or conflicting mishearings are sanitized before processing.
+    let overCapJSON = """
+      {
+        "words": [
+          {"id":"00000000-0000-0000-0000-000000000010","term":"Orbit","source":"manual","createdAt":"2026-10-17T08:00:00Z"},
+          {"id":"00000000-0000-0000-0000-000000000011","term":"Rex","source":"manual","createdAt":"2026-10-17T09:00:00Z","mishearings":["Orbit","a","m1","m2","m3","m4","m5","m6","m7","m8","m9"]}
+        ],
+        "dismissedCandidateIDs": [],
+        "collectsEdits": true
+      }
+      """
+    try Data(overCapJSON.utf8).write(to: root.appendingPathComponent("vocabulary.json"))
+    let sanitized = VocabularyStore(storageURL: root)
+    XCTAssertEqual(
+      sanitized.processingMishearings,
+      ["Rex": ["m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8"]])
+  }
+
+  @MainActor
+  func testApprovedEditsLearnMishearingsForNewAndExistingWordsSafely() throws {
+    let root = temporaryStorage()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = VocabularyStore(storageURL: root)
+    let now = Date(timeIntervalSince1970: 2_000_000_001)
+
+    // Cross-script edit auto-adds canonical term along with its observed mishearing.
+    let first = entry(before: "帮我打开 拉斯 终端", after: "帮我打开 Rex 终端")
+    let added = try reviewAndCollect(store, entry: first, now: now)
+    XCTAssertEqual(added.map(\.term), ["Rex"])
+    XCTAssertEqual(added.first?.mishearings, ["拉斯"])
+    XCTAssertEqual(store.processingMishearings, ["Rex": ["拉斯"]])
+
+    // A later approved edit for an existing word appends the new mishearing without duplicating
+    // and without breaking Undo for the original auto-added notice.
+    let second = entry(before: "帮我打开 瑞克斯 终端", after: "帮我打开 Rex 终端")
+    let secondAdded = try reviewAndCollect(store, entry: second, now: now)
+    XCTAssertTrue(secondAdded.isEmpty)
+    XCTAssertEqual(store.words.count, 1)
+    XCTAssertEqual(store.words.first?.mishearings, ["拉斯", "瑞克斯"])
+
+    // Manual Check (automaticallyAdd == false) must not mutate existing words.
+    let third = entry(before: "帮我打开 雷克斯 终端", after: "帮我打开 Rex 终端")
+    store.refresh(from: [first, second, third], now: now)
+    let thirdProposals = store.unreviewedCandidates
+    _ = try store.applyReview(
+      thirdProposals.map {
+        VocabularyReviewDecision(candidateID: $0.id, action: .termCorrection, term: "Rex")
+      },
+      proposals: thirdProposals, automaticallyAdd: false, now: now)
+    XCTAssertEqual(store.words.first?.mishearings, ["拉斯", "瑞克斯"])
+
+    // Undo still works on the original `added` snapshot even after a later batch appended "瑞克斯".
+    try store.undoAutoAdded(added)
+    XCTAssertNil(store.words.first { $0.term == "Rex" })
+
+    // Multi-word expansion ("Audey" -> "auday Pro") must not store partial "Audey" via auto-add
+    // OR via confirming a published suggestion from manual Check.
+    let expanded = entry(before: "Open Audey Pro please", after: "Open auday Pro please")
+    store.refresh(from: [expanded], now: now)
+    let expandedProposals = store.unreviewedCandidates
+    _ = try store.applyReview(
+      expandedProposals.map {
+        VocabularyReviewDecision(candidateID: $0.id, action: .termCorrection, term: "auday Pro")
+      },
+      proposals: expandedProposals, automaticallyAdd: false, now: now)
+    let publishedSuggestion = try XCTUnwrap(store.candidates.first)
+    XCTAssertEqual(publishedSuggestion.correctedTerm, "auday Pro")
+    try store.confirm(publishedSuggestion, term: publishedSuggestion.correctedTerm)
+    XCTAssertEqual(store.words.first { $0.term == "auday Pro" }?.mishearings, [])
+
+    // Punctuated recognition fragments containing a separator are not saved as mishearings.
+    let punctuated = entry(before: "Open Ray, Ks now", after: "Open Rayx now")
+    let punctuatedAdded = try reviewAndCollect(store, entry: punctuated, now: now)
+    XCTAssertEqual(punctuatedAdded.map(\.term), ["Rayx"])
+    XCTAssertEqual(punctuatedAdded.first?.mishearings, [])
+
+    // Confirming a single-term suggestion preserves its observed mishearing.
+    let suggested = entry(before: "你知道 PSTalk 吗？", after: "你知道 pastok 吗？")
+    store.refresh(from: [suggested], now: now)
+    try store.confirm(try XCTUnwrap(store.unreviewedCandidates.first), term: "pastok")
+    XCTAssertEqual(store.words.first { $0.term == "pastok" }?.mishearings, ["PSTalk"])
+  }
+
   private func temporaryStorage() -> URL {
     FileManager.default.temporaryDirectory.appendingPathComponent(
       UUID().uuidString, isDirectory: true)
