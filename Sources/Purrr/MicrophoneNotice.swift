@@ -34,7 +34,7 @@ final class MicrophoneNoticeController {
     hosting.safeAreaRegions = []
     let size = hosting.fittingSize
     hosting.sizingOptions = []
-    guard let screen = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame else { return }
+    guard let screen = TranscriptionPanelController.activeScreen()?.visibleFrame else { return }
     let panel = NSPanel(
       contentRect: NSRect(
         x: screen.midX - size.width / 2,

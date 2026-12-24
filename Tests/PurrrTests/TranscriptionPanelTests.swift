@@ -314,14 +314,59 @@ final class TranscriptionPanelTests: XCTestCase {
       2
     )
 
-    // When AX window frame is unavailable, fall back to the screen containing the pointer.
+    // When AX window frame is unavailable without separate spaces, fall back to the pointer screen
+    // rather than NSScreen.main (which stays fixed on the primary display).
     XCTAssertEqual(
       TranscriptionPanelController.activeScreenIndex(
         screenFrames: screens,
         focusedWindowAXFrame: nil,
+        mouseLocation: NSPoint(x: 2200, y: 500),
+        mainScreenIndex: 0,
+        screensHaveSeparateSpaces: false
+      ),
+      2
+    )
+
+    // With separate spaces enabled and no AX window frame, prefer NSScreen.main over a pointer
+    // left behind on another display.
+    XCTAssertEqual(
+      TranscriptionPanelController.activeScreenIndex(
+        screenFrames: screens,
+        focusedWindowAXFrame: nil,
+        mouseLocation: NSPoint(x: 100, y: 100),
+        mainScreenIndex: 2,
+        screensHaveSeparateSpaces: true
+      ),
+      2
+    )
+
+    // A window dragged partly off-screen whose center lies outside all displays still picks the
+    // screen holding the largest visible portion instead of jumping to the pointer screen.
+    XCTAssertEqual(
+      TranscriptionPanelController.activeScreenIndex(
+        screenFrames: screens,
+        focusedWindowAXFrame: CGRect(x: 3900, y: 200, width: 1000, height: 600),
+        mouseLocation: NSPoint(x: 100, y: 100)
+      ),
+      2
+    )
+
+    // A zero-sized AX frame at (0, 0) must not flip onto a display arranged directly above primary.
+    XCTAssertEqual(
+      TranscriptionPanelController.activeScreenIndex(
+        screenFrames: screens,
+        focusedWindowAXFrame: .zero,
         mouseLocation: NSPoint(x: 2200, y: 500)
       ),
       2
+    )
+
+    XCTAssertNil(
+      TranscriptionPanelController.activeScreenIndex(
+        screenFrames: [],
+        focusedWindowAXFrame: CGRect(x: 100, y: 100, width: 400, height: 300),
+        mouseLocation: NSPoint(x: 100, y: 100)
+      )
     )
   }
 }
