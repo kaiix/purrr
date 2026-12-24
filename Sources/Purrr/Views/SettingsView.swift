@@ -70,7 +70,7 @@ struct SettingsView: View {
     let preferred: CGFloat =
       switch model.settingsTab {
       case .general: 572
-      case .llm: 470
+      case .llm: 520
       case .prompts: 690
       case .vocabulary: 590
       }
@@ -312,6 +312,17 @@ struct SettingsView: View {
           }
         }
 
+        Picker(selection: $settings.reasoningEffort) {
+          Text(ReasoningEffort.default.title).tag(ReasoningEffort.default)
+          Divider()
+          ForEach(ReasoningEffort.allCases.filter { $0 != .default }) { effort in
+            Text(effort.title).tag(effort)
+          }
+        } label: {
+          Text("Reasoning effort")
+          Text("Higher effort is slower. Default lets the provider decide.")
+        }
+
         HStack {
           apiStatus
             .font(.callout)
@@ -338,6 +349,12 @@ struct SettingsView: View {
     }
     .onChange(of: settings.apiKey) { _, _ in
       model.invalidateLLMModels()
+    }
+    .onChange(of: settings.model) { _, _ in
+      model.invalidateLLMConnectionTest()
+    }
+    .onChange(of: settings.reasoningEffort) { _, _ in
+      model.invalidateLLMConnectionTest()
     }
   }
 

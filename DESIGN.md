@@ -202,7 +202,7 @@ Settings has four tabs: **General**, **LLM**, **Prompts**, and **Vocabulary**. E
 
 ### LLM Settings
 
-The **LLM** tab is the connection only: the switch, the OpenAI-compatible API fields, the model, and Test Connection. The switch's subtitle states what it does in both positions; on but unconfigured, an orange Finish setup below replaces it. API configuration is always directly displayed, without a disclosure group. API credentials use vertically labeled, full-width fields so values and insertion points remain left aligned. Model selection is populated from the configured endpoint and pairs a native menu Picker with Load Models, or once loaded, an icon-only Refresh beside it with a tooltip and accessibility label, plus compact progress evidence and inline recovery text.
+The **LLM** tab is the connection only: the switch, the OpenAI-compatible API fields, the model, optional reasoning effort, and Test Connection. The switch's subtitle states what it does in both positions; on but unconfigured, an orange Finish setup below replaces it. API configuration is always directly displayed, without a disclosure group. API credentials use vertically labeled, full-width fields so values and insertion points remain left aligned. Model selection is populated from the configured endpoint and pairs a native menu Picker with Load Models, or once loaded, an icon-only Refresh beside it with a tooltip and accessibility label, plus compact progress evidence and inline recovery text.
 
 ### Prompts
 

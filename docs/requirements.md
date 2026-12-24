@@ -214,6 +214,7 @@ Required settings:
 - Base URL.
 - API key.
 - Model selected from the endpoint's model list.
+- Optional reasoning effort (`Default` omits `reasoning_effort`, or `None`, `Minimal`, `Low`, `Medium`, `High`).
 - Editable Dictate and Translate prompts.
 - One target translation language selected in Settings.
 
@@ -231,7 +232,7 @@ Requirements:
 - When the toggle is on, Base URL, API key, and a selected Model must all be configured before starting Dictate or Translate. If configuration is incomplete, Purrr must guide the user to Settings rather than starting a session.
 - Load model identifiers with `GET {baseURL}/models` using the configured Bearer token, and let the user select from the returned list.
 - Support a non-streaming `POST {baseURL}/chat/completions` request with Bearer authentication.
-- Limit the required compatibility surface to `model`, `messages`, and low-variance generation parameters such as `temperature` where supported.
+- Limit the required compatibility surface to `model`, `messages`, low-variance generation parameters such as `temperature` where supported, and an optional user-selected `reasoning_effort` (omitted on Default).
 - Store the API key in macOS Keychain.
 - Never write the API key to logs or plain-text preferences.
 - Allow connection validation from Settings.
