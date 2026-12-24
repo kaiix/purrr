@@ -15,6 +15,16 @@ enum AudioRecorderError: LocalizedError {
   }
 }
 
+struct PreparedMicrophone: Sendable {
+  let microphone: Microphone
+  let tailDrain: TimeInterval
+
+  init(_ microphone: Microphone, tailDrain: TimeInterval = 0) {
+    self.microphone = microphone
+    self.tailDrain = tailDrain
+  }
+}
+
 /// Capture stays local until the owner confirms that the session is still wanted.
 protocol RecordingInput: AnyObject {
   var hasPermission: Bool { get }
@@ -25,7 +35,7 @@ protocol RecordingInput: AnyObject {
   func startHoldingAudio(using microphone: Microphone?)
   func prepare(
     using microphone: Microphone?, fromHold: Bool, sessionID: UInt64,
-    completion: @escaping @MainActor @Sendable (Result<Microphone, Error>) -> Void)
+    completion: @escaping @MainActor @Sendable (Result<PreparedMicrophone, Error>) -> Void)
   func startStreaming(sessionID: UInt64)
   func cancelPreparation(keeping completion: (@MainActor @Sendable (AudioRecording) -> Void)?)
   func stop() -> AudioRecording
@@ -98,19 +108,20 @@ final class AudioRecorder: NSObject, RecordingInput {
 
   func prepare(
     using microphone: Microphone?, fromHold: Bool, sessionID: UInt64,
-    completion: @escaping @MainActor @Sendable (Result<Microphone, Error>) -> Void
+    completion: @escaping @MainActor @Sendable (Result<PreparedMicrophone, Error>) -> Void
   ) {
     let buffer = fromHold ? self.buffer : makeBuffer()
     // Keep cancel and restart ordered even while startRunning is blocked in AVFoundation.
     sessionQueue.async {
-      let result = Result<Microphone, Error> {
+      let result = Result<PreparedMicrophone, Error> {
         guard let buffer else { throw AudioRecorderError.unavailable }
         if !fromHold { try self.startSession(using: microphone, buffer: buffer) }
         guard self.session?.isRunning == true, let device = self.device, device.isConnected else {
           throw AudioRecorderError.unavailable
         }
         self.sessionID = sessionID
-        return Microphone(device)
+        return PreparedMicrophone(
+          Microphone(device), tailDrain: Microphone.tailDrainDuration(for: device))
       }
       DispatchQueue.main.async { completion(result) }
     }
