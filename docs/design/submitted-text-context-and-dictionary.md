@@ -57,7 +57,7 @@ Purrr starts a temporary observation session only after successful insertion. Th
 - The inserted processed text and its expected range.
 - Field value and selection immediately after insertion.
 - The latest non-empty value observed in the destination field.
-- A 15-second inactivity deadline, refreshed by relevant keyboard or pointer activity.
+- A 60-second inactivity deadline, refreshed by relevant keyboard or pointer activity.
 
 Target matching produces a confidence-based relationship rather than relying on `AXUIElement` identity or a single identifier. Web views often replace the native accessibility wrapper for the same logical composer after an edit or render pass. Control identity and destination-context identity are evaluated separately.
 
@@ -73,11 +73,14 @@ Observation ends when any of the following occurs:
 
 - A confirmed edit-end transition occurs.
 - The field remains cleared after a short debounce.
-- Focus moves to another control, window, or application.
-- Fifteen seconds pass without relevant editing activity.
+- Focus moves to another control or window.
+- Another dictation is inserted.
+- Sixty seconds pass without relevant editing activity, including time spent in another application. Purrr does not read the field during that time and resumes if the user returns.
 - The observation becomes unreadable and no final value can be established.
 
-A field value longer than 16,000 UTF-16 code units, such as terminal scrollback, counts as unreadable. Observation does not start on one, and such a value is never stored.
+A field value longer than 16,000 UTF-16 code units counts as unreadable. Observation does not start on one, and such a value is never stored. For a terminal, only the last 16,000 code units are read.
+
+Only the inserted part of a value is captured. `InsertedTextTracker` finds it by comparing with the value from before the paste, then follows it by the unchanged text on both sides, or by similarity when those change too. If it can no longer be found, the value counts as unreadable. Text that was already in the field is not stored.
 
 ### Edit-end evidence
 
@@ -98,7 +101,7 @@ Confirmation rules are intentionally control-aware:
 
 The appearance of the final text in nearby accessible content remains a possible future confidence signal, but it is not required for this generic phase.
 
-The generic implementation does not inspect button labels or application identities. Pointer-driven send buttons are covered through before/after field transitions rather than application-specific knowledge.
+Except for recognizing terminals, the implementation does not inspect button labels or application identities. Pointer-driven send buttons are covered through before/after field transitions rather than application-specific knowledge.
 
 ### Confidence and failure behavior
 
@@ -110,7 +113,7 @@ Use the following persisted states:
 - `unknown`: observation ended without sufficient evidence.
 - `cancelled`: the user removed or dismissed the inserted content before submission.
 
-Only `confirmed` records may provide final edited text to context or dictionary learning. Purrr never substitutes processed text for an unreadable destination, including Return and Command-Return. A missing accessibility value is not an empty field: it invalidates pending confirmation until a fresh related non-empty value is read. Key events invalidate the cached value until it is refreshed, and unchanged pre-insertion content does not count as an observed paste. An observation that never recovers a readable value ends as `unknown`.
+Only `confirmed` records may provide final edited text to context or dictionary learning. Purrr never substitutes processed text for an unreadable destination, including Return and Command-Return. A missing accessibility value is not an empty field: it invalidates pending confirmation until a fresh related non-empty value is read. Key events that can change text invalidate the cached value until it is refreshed; Tab, navigation keys, and other Command shortcuts do not, because they often move focus before the next read. Unchanged pre-insertion content does not count as an observed paste. An observation that never recovers a readable value ends as `unknown`.
 
 This deliberately misses some real submissions. A false negative loses optional context; a false positive can mix private text from unrelated destinations and is therefore more harmful.
 
@@ -243,7 +246,7 @@ Candidate evidence is derived from unexpired history rather than copied into a s
 1. Use only successful Dictate or Translate entries with confirmed Final text and an available processed stage. Compare `processedText -> submittedText`, not raw ASR text against Final: the former isolates user edits rather than learning the LLM's own changes. In Translate, both comparison inputs are the delivered translation and its edited version, not a source/target translation pair.
 2. Normalize Unicode to NFC and tokenize both texts with macOS `NLTokenizer` at word granularity. Token equality ignores case. Keep original string ranges for exact spelling and context display.
 3. Use Swift's standard `CollectionDifference` sequence comparison to locate unchanged anchors and contiguous changed spans. Consider only small replacement hunks with both an original and a corrected side. This supports `AllDay`, `all day`, or `aw day` being edited to `auday`, without requiring a previously known alias.
-4. Exclude pure insertion/deletion, changes that leave the case-insensitive word-token sequence unchanged, numeric or identifier-like fragments, and long replacement spans. Joining or splitting words such as `Open Router -> OpenRouter` must reach semantic review, even when the letters are identical after stripping spaces. Do not locally classify such changes as names or ordinary formatting. Bound inputs to 16,000 characters and 512 word tokens per side; limit each replacement to four tokens and each suggested term to 60 characters. Broad rewrites are excluded when at least 12 tokens are involved and more than half the combined token count is changed.
+4. Exclude pure insertion/deletion, changes that leave the case-insensitive word-token sequence unchanged, numeric or identifier-like fragments, and long replacement spans. Joining or splitting words such as `Open Router -> OpenRouter` must reach semantic review, even when the letters are identical after stripping spaces. Do not locally classify such changes as names or ordinary formatting. Bound inputs to 16,000 characters and 512 word tokens per side; limit each replacement to four tokens and each suggested term to 60 characters. Broad rewrites are excluded when at least 12 tokens are involved and more than half of the original tokens are gone; text added around the dictation does not count. Corrected terms may contain digits, dots, `+`, and `&`, as in `K8s` or `Node.js`.
 5. Submit local candidates for semantic review. After approval, store complete corrected terms from new live outcomes and show the reversible notice. Older history remains a manually triggered review queue. Automatic addition stores only spelling guidance, not a forced replacement rule.
 
 Local filters alone do not classify semantics. A small ordinary rewrite may pass them, but cannot reach automatic collection without LLM approval. Real corrections may still be missed because of tokenization, repeated words, existing composer content, or length limits. Chinese word boundaries and one-character changes are not always recoverable as a complete name. Users can undo a mistaken addition, edit the spelling, or add the complete term manually. The captured Final is an editing-end snapshot, not proof of message delivery or a perfect insertion-only span. The model can also misclassify; approval is not a guarantee of correctness.
@@ -341,6 +344,18 @@ The 2026-10-15 increment fixes false confirmation of unreadable values and allow
 A user-authorized, read-only diagnostic of pane `%212` showed the submitted sentence containing `OpenRouter`. The matching 07:53:34 UTC Translate history entry contained `Open Router` in processed text, but no Final text and an `unknown` observation state. Purrr's own observation logs reported that tracking ended without a readable edited value. This demonstrates a capture failure before vocabulary extraction, not rejection of the corrected term by semantic review. The previous increment prevents false confirmation; it does not supply a missing terminal input value.
 
 The user deferred a proposed bounded, read-only tmux integration. Purrr therefore still uses accessibility-based input tracking only. It does not read tmux panes automatically, infer Final text from whole-screen terminal output, or add a word from this diagnostic. Terminal submission capture remains unsupported wherever a readable input value is unavailable. No general claim is made about Typeless terminal compatibility.
+
+### Terminal input (2026-12-24)
+
+This replaces the two terminal limits above for terminals that expose their screen to Accessibility. A terminal reports its whole screen as one text area, so earlier versions either stored that screen as Final or, with long scrollback, never started observing. Return never confirmed, because the submitted text stays visible while output changes around it.
+
+Terminals are recognized by bundle identifier in `TerminalApplication`. For them:
+
+- Matching ignores whitespace and box-drawing characters, so wrapped, indented, and bordered input still matches. The captured text takes its spacing from the inserted text where that is unchanged. At an edited line break, the spacing is inferred.
+- Return is confirmed when the text disappears, when something new follows it, or when nothing happens for 0.75 seconds. A line added to the input, or text committed by an input method, continues editing.
+- The screen is never used as a fallback. If the inserted text cannot be found, nothing is captured.
+
+Not covered: terminals that expose no text; input that collapses a paste into a placeholder or scrolls part of it out of view; and side-by-side tmux panes, whose lines are interleaved on screen. An edit made to an earlier dictation after another one was inserted is also not captured.
 
 ### Recording strip visibility (2026-10-15)
 

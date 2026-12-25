@@ -28,6 +28,23 @@ final class VocabularyTests: XCTestCase {
     XCTAssertEqual(candidates.map(\.correctedTerm), ["typeless", "auday"])
   }
 
+  func testCorrectionSurvivesTextTypedAroundTheDictation() {
+    let candidates = VocabularyCandidateExtractor.candidates(
+      from: entry(
+        before: "Please open the TypeList settings.",
+        after: "Please open the typeless settings. Then compare every shortcut listed there with "
+          + "our own defaults, and write down which of them conflict on a fresh install."))
+    XCTAssertEqual(candidates.map(\.correctedTerm), ["typeless"])
+  }
+
+  func testNamesWithDigitsAndDotsReachSemanticReview() {
+    for (before, after) in [("Kates", "K8s"), ("note jazz", "Node.js")] {
+      let candidates = VocabularyCandidateExtractor.candidates(
+        from: entry(before: "Deploy the \(before) service.", after: "Deploy the \(after) service."))
+      XCTAssertEqual(candidates.map(\.correctedTerm), [after])
+    }
+  }
+
   func testPunctuatedRecognitionFragmentsReachSemanticReview() throws {
     for mode in SessionMode.allCases {
       for original in ["IPM、iOS Device", "IPM, iOS Device", "IPM. iOS Device"] {

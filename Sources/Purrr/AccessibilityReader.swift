@@ -297,16 +297,21 @@ enum AccessibilityReader {
     ) == .success
   }
 
-  static func focusedTextSnapshot(processIdentifier: pid_t) -> AccessibleTextSnapshot? {
+  /// A `tailLength` limits the text to its end, without copying a long terminal scrollback.
+  static func focusedTextSnapshot(
+    processIdentifier: pid_t, tailLength: Int? = nil
+  ) -> AccessibleTextSnapshot? {
     guard let element = focusedElement(), pid(of: element) == processIdentifier else {
       return nil
     }
-    return textSnapshot(startingAt: element, processIdentifier: processIdentifier)
+    return textSnapshot(
+      startingAt: element, processIdentifier: processIdentifier, tailLength: tailLength)
   }
 
   static func textSnapshot(
     startingAt element: AXUIElement,
-    processIdentifier: pid_t
+    processIdentifier: pid_t,
+    tailLength: Int? = nil
   ) -> AccessibleTextSnapshot? {
     guard pid(of: element) == processIdentifier else { return nil }
 
@@ -317,7 +322,7 @@ enum AccessibilityReader {
       if isEditableTextElement(candidate, role: role) {
         return AccessibleTextSnapshot(
           element: candidate,
-          text: textValue(of: candidate),
+          text: textValue(of: candidate, tailLength: tailLength),
           target: descriptor(of: candidate, processIdentifier: processIdentifier)
         )
       }
@@ -326,12 +331,20 @@ enum AccessibilityReader {
 
     return AccessibleTextSnapshot(
       element: element,
-      text: textValue(of: element),
+      text: textValue(of: element, tailLength: tailLength),
       target: descriptor(of: element, processIdentifier: processIdentifier)
     )
   }
 
-  static func textValue(of element: AXUIElement) -> String? {
+  static func textValue(of element: AXUIElement, tailLength: Int? = nil) -> String? {
+    if let tailLength,
+      let count = integerAttribute(element, kAXNumberOfCharactersAttribute as String),
+      count > tailLength,
+      let tail = text(
+        of: element, in: CFRange(location: count - tailLength, length: tailLength))
+    {
+      return tail
+    }
     if let value = attribute(element, kAXValueAttribute as String) {
       if let string = value as? String {
         return string
@@ -438,10 +451,12 @@ enum AccessibilityReader {
     }
     guard numberOfCharacters > 0 else { return "" }
 
-    var range = CFRange(
-      location: 0,
-      length: min(numberOfCharacters, maximumTextLength)
-    )
+    return text(
+      of: element, in: CFRange(location: 0, length: min(numberOfCharacters, maximumTextLength)))
+  }
+
+  private static func text(of element: AXUIElement, in range: CFRange) -> String? {
+    var range = range
     guard let rangeValue = AXValueCreate(.cfRange, &range) else { return nil }
     var value: CFTypeRef?
     guard

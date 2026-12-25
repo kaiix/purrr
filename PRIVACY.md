@@ -33,6 +33,8 @@ Expired history is cleaned up on launch and every 30 minutes while the app is ru
 
 Purrr uses Accessibility to intercept its shortcuts, capture the focused typing destination, and simulate paste. It checks that the originating app and focused element still match before inserting text; otherwise it leaves the result on the clipboard for manual paste.
 
+After inserting text, Purrr reads the field through Accessibility to see how you edit it. This ends when you submit or leave the field, insert another dictation, or stop editing for 60 seconds, and it pauses while another app is active. In a terminal, the field is the visible screen or up to the last 16,000 characters of scrollback, which stay in memory only. History keeps just the part that Purrr inserted, with your edits, and never the text around it.
+
 Electron apps such as Slack hide their text fields from Accessibility by default. When you start a session in one, Purrr asks that app to expose them and identifies the field shortly afterwards, unless you click, type, or switch windows first. The setting stays on in that app until it quits, is visible to other apps with Accessibility permission, and can slightly increase the app's resource use.
 
 Some apps, such as WeChat, never expose their text fields. Purrr pastes into one only if the app and window are unchanged and you have not clicked or pressed a key other than a Purrr shortcut since the session started. For this check it notes only that a click or key press happened, not which one. It cannot tell whether a text field has focus there; the result also stays in History.

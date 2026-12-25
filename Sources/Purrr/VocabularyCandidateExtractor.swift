@@ -54,10 +54,9 @@ enum VocabularyCandidateExtractor {
       }
     }
 
-    // Large rewrites are not useful vocabulary evidence, even if a small hunk survives.
-    if max(before.count, after.count) >= 12,
-      removed.count + inserted.count > (before.count + after.count) / 2
-    {
+    // Large rewrites are not useful vocabulary evidence, even if a small hunk survives. Text typed
+    // around the dictated words does not make it a rewrite.
+    if max(before.count, after.count) >= 12, removed.count > before.count / 2 {
       return []
     }
 
@@ -140,8 +139,9 @@ enum VocabularyCandidateExtractor {
 
   private static func isPossibleTerm(_ text: String) -> Bool {
     guard isBoundedFragment(text) else { return false }
+    // Digits and dots appear in names such as K8s and Node.js.
     return text.allSatisfy {
-      $0.isLetter || $0.isWhitespace || $0 == "-" || $0 == "'" || $0 == "’"
+      $0.isLetter || $0.isNumber || $0.isWhitespace || "-'’.+&".contains($0)
     }
   }
 

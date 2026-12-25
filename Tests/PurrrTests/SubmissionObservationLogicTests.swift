@@ -276,6 +276,44 @@ final class SubmissionObservationLogicTests: XCTestCase {
     XCTAssertEqual(state.lastNonEmptyText, "Open Router")
   }
 
+  func testFocusAndNavigationKeysKeepTheLastReadableValue() {
+    func canChangeText(_ keyCode: UInt32, _ flags: CGEventFlags = []) -> Bool {
+      SubmissionObservationLogic.canChangeText(
+        SubmissionKeyEvent(keyCode: keyCode, flags: flags, isRepeat: false))
+    }
+    XCTAssertFalse(canChangeText(48, .maskCommand), "Command-Tab")
+    XCTAssertFalse(canChangeText(123), "Left Arrow")
+    XCTAssertFalse(canChangeText(17, .maskCommand), "Command-T")
+    XCTAssertTrue(canChangeText(17), "T")
+    XCTAssertTrue(canChangeText(9, .maskCommand), "Command-V")
+    XCTAssertTrue(canChangeText(32, .maskControl), "Control-U")
+  }
+
+  func testOnlyTheInsertedPartOfAnExistingDraftIsCaptured() {
+    let target = descriptor(identifier: "composer")
+    let before = "Notes from the meeting with the platform team this morning. "
+    let after = " Regards, the desktop team."
+    var state = SubmissionTrackingState(
+      initialValue: before + after, processedText: "TypeList is what they use.", target: target)
+    _ = state.observe(text: before + "TypeList is what they use." + after, target: target)
+    _ = state.observe(text: before + "typeless is what they use." + after, target: target)
+
+    XCTAssertEqual(
+      state.concludeEditing(evidence: .inactivity),
+      .confirmed(text: "typeless is what they use.", evidence: .inactivity))
+  }
+
+  func testInsertionSharingItsFirstWordWithTheDraftIsNotShifted() {
+    let target = descriptor(identifier: "composer")
+    var state = SubmissionTrackingState(
+      initialValue: "the cat", processedText: "the dog ", target: target)
+    _ = state.observe(text: "the dog the cat", target: target)
+
+    XCTAssertEqual(
+      state.concludeEditing(evidence: .inactivity),
+      .confirmed(text: "the dog", evidence: .inactivity))
+  }
+
   private func descriptor(
     windowNumber: Int = 7,
     elementIdentity: UInt = 0,
