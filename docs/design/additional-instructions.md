@@ -6,6 +6,8 @@ Keep the existing editable Dictate and Translate base prompts and give each mode
 
 Dictate includes the **English punctuation and spacing** preset. It uses English prose punctuation and English-style spacing even in Chinese text, for example `你好，世界。你今天好吗？` becomes `你好, 世界. 你今天好吗?`. Preserve literal code, URLs, paths, numbers, identifiers, and canonical names. The preset governs punctuation and spacing only; the base prompt still governs polishing and wording. Translate has no built-in additional presets initially; users can add their own instructions. Its existing base translation prompt remains unchanged. Do not add speculative presets merely to make the two lists different.
 
+Dictate also includes the **English capitalization** preset, which undoes the speech engine's habit of capitalizing ordinary English words. Its toggle controls two things that only work together: when a transcript contains any Chinese, Japanese, or Korean, Purrr lowercases its title-cased Latin words before the request, and the prompt restores real names. Transcripts written only in a Latin script, such as French or German, are sent unchanged. Unlike the punctuation preset it is on by default, because it corrects a recognition error rather than applying a style. It starts off when the saved base prompt is blank, so raw passthrough is unchanged. It is added first, before punctuation. Translate does not have it: in real use its original prompt rarely kept the wrong capitals.
+
 ## Settings
 
 - Include Dictate's built-in preset, disabled by default, without modifying existing base prompts or enabling behavior during migration.

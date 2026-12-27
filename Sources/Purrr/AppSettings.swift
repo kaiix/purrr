@@ -122,20 +122,33 @@ final class AppSettings: ObservableObject {
     model = defaults.string(forKey: Key.model) ?? ""
     reasoningEffort =
       defaults.string(forKey: Key.reasoningEffort).flatMap(ReasoningEffort.init) ?? .default
-    dictatePrompt = defaults.string(forKey: Key.dictatePrompt) ?? Self.defaultDictatePrompt
+    let savedDictatePrompt =
+      defaults.string(forKey: Key.dictatePrompt) ?? Self.defaultDictatePrompt
+    dictatePrompt = savedDictatePrompt
     translatePrompt = defaults.string(forKey: Key.translatePrompt) ?? Self.defaultTranslatePrompt
     let savedDictateInstructions =
       Self.load(
         [AdditionalInstruction].self, key: Key.dictateInstructions, defaults: defaults
       ) ?? [.englishPunctuation]
-    dictateInstructions = savedDictateInstructions.map { instruction in
+    var loadedDictateInstructions = savedDictateInstructions.map { instruction in
       guard instruction.id == AdditionalInstruction.englishPunctuation.id,
-        instruction.prompt == AdditionalInstruction.previousEnglishPunctuationPrompt
+        AdditionalInstruction.previousEnglishPunctuationPrompts.contains(instruction.prompt)
       else { return instruction }
       var upgraded = instruction
       upgraded.prompt = AdditionalInstruction.englishPunctuation.prompt
       return upgraded
     }
+    // Presets cannot be removed, so a missing one has not been added yet. A blank base prompt may be
+    // there to get the raw transcript, so the preset starts off in that case.
+    if !loadedDictateInstructions.contains(where: {
+      $0.id == AdditionalInstruction.englishCapitalization.id
+    }) {
+      var capitalization = AdditionalInstruction.englishCapitalization
+      capitalization.isEnabled =
+        !savedDictatePrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      loadedDictateInstructions.insert(capitalization, at: 0)
+    }
+    dictateInstructions = loadedDictateInstructions
     let savedTranslateInstructions =
       Self.load(
         [AdditionalInstruction].self, key: Key.translateInstructions, defaults: defaults

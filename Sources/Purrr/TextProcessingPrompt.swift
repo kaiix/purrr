@@ -28,6 +28,10 @@ struct TextProcessingPrompt {
     When vocabulary_mishearings is present, it maps a canonical spelling to previously observed ASR mishearings for that term (including cross-script phonetic errors). Treat each mishearing strictly as a context-dependent hint, never an unconditional find-and-replace rule. Never replace a mishearing when it appears as part of a longer word or ordinary phrase (for example, do not turn "拉斯维加斯" into "Rex维加斯" even if "拉斯" is listed under "Rex"), or when context supports the literal ordinary meaning.
     """
 
+  // Sent only with a vocabulary. Without one, mentioning it made names lose their capitals.
+  private static let vocabularyCapitalization =
+    "The case of a vocabulary entry overrides the usual capitalization of that name. Copy the entry letter for letter, even if it is lowercase: when the vocabulary has notion, write notion, not Notion. Names that are not listed still get their established capitalization."
+
   private struct Input: Encodable {
     let sourceText: String
     let vocabulary: [String]?
@@ -80,6 +84,11 @@ struct TextProcessingPrompt {
     } else {
       task = "Translate source_text into \(targetLanguage.title), preserving its meaning."
     }
+    let normalizesCase =
+      mode == .dictate
+      && configuration.dictateInstructions.contains {
+        $0.id == AdditionalInstruction.englishCapitalization.id && $0.effectivePrompt != nil
+      }
     let termSet = Set(terms)
     let mishearings = configuration.vocabularyMishearings.filter {
       termSet.contains($0.key) && !$0.value.isEmpty
@@ -96,15 +105,18 @@ struct TextProcessingPrompt {
           ? "Apply these preferences to the final translation. They override only the corresponding style preferences in the base task; keep the requested target language and the source-text boundary.\n\n"
           : "")
         + additional.map { "## \($0.title)\n\n\($0.prompt)" }.joined(separator: "\n\n")
-    let instructions = [task, additionalInstructions, vocabularyInstructions, sourceTextContract]
-      .compactMap { $0 }
-      .joined(separator: "\n\n")
+    let instructions = [
+      task, additionalInstructions, vocabularyInstructions,
+      normalizesCase && !terms.isEmpty ? vocabularyCapitalization : nil, sourceTextContract,
+    ]
+    .compactMap { $0 }
+    .joined(separator: "\n\n")
     let encoder = JSONEncoder()
     // Avoid exposing unnecessary JSON slash escapes that models may copy into literal paths.
     encoder.outputFormatting = [.withoutEscapingSlashes, .sortedKeys]
     let payload = try encoder.encode(
       Input(
-        sourceText: transcript,
+        sourceText: normalizesCase ? SourceCasing.normalize(transcript) : transcript,
         vocabulary: terms.isEmpty ? nil : terms,
         vocabularyMishearings: mishearings.isEmpty ? nil : mishearings
       ))
