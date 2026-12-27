@@ -70,7 +70,7 @@ struct SettingsView: View {
     let preferred: CGFloat =
       switch model.settingsTab {
       case .general: 592
-      case .llm: 520
+      case .llm: 500
       case .prompts: 708
       case .vocabulary: 590
       }
@@ -242,19 +242,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 6) {
           Text("API key")
             .font(.subheadline.weight(.medium))
-          SecureField(
-            text: $settings.apiKey,
-            prompt: Text("Enter API key")
-          ) {
-            EmptyView()
-          }
-          .labelsHidden()
-          .textFieldStyle(.roundedBorder)
-          .multilineTextAlignment(.leading)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          Text("Stored in Keychain.")
-            .font(.caption)
-            .foregroundStyle(.secondary)
+          APIKeyField(key: $settings.apiKey)
         }
 
         VStack(alignment: .leading, spacing: 6) {
@@ -470,6 +458,49 @@ struct SettingsView: View {
       model.refreshGlobalShortcuts()
     }
   }
+}
+
+/// Hidden until the user asks to see it, and hidden again whenever the field goes away.
+struct APIKeyField: View {
+  @Binding var key: String
+  @State private var isRevealed = false
+  @FocusState private var focus: Bool?
+
+  var body: some View {
+    HStack(spacing: 8) {
+      Group {
+        if isRevealed {
+          TextField("API key", text: $key, prompt: prompt)
+            .autocorrectionDisabled()
+            .focused($focus, equals: true)
+        } else {
+          SecureField("API key", text: $key, prompt: prompt)
+            .focused($focus, equals: false)
+        }
+      }
+      .labelsHidden()
+      .textFieldStyle(.roundedBorder)
+      .frame(maxWidth: .infinity, alignment: .leading)
+
+      Button {
+        let wasEditing = focus != nil
+        isRevealed.toggle()
+        // The two fields are separate views, so typing has to be handed over.
+        if wasEditing { focus = isRevealed }
+      } label: {
+        Image(systemName: isRevealed ? "eye.slash" : "eye")
+          .foregroundStyle(.secondary)
+          .frame(width: 24, height: 20)
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.borderless)
+      .help(isRevealed ? "Hide API key" : "Show API key")
+      .accessibilityLabel(isRevealed ? "Hide API key" : "Show API key")
+    }
+    .onDisappear { isRevealed = false }
+  }
+
+  private var prompt: Text { Text("Enter API key") }
 }
 
 enum LLMState {
