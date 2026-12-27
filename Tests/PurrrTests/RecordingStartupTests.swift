@@ -188,6 +188,21 @@ final class RecordingStartupTests: XCTestCase {
     XCTAssertEqual(model.settings.lastUsedMicrophoneID, "built-in")
   }
 
+  func testStandInForAMicrophoneThatCannotOpenIsNamedEvenIfItWasUsedLast() async throws {
+    let model = try makeModel(lastUsedMicrophoneID: "built-in")
+    let airPods = Microphone(id: "airpods", name: "AirPods")
+    for _ in 0..<2 {
+      model.toggle(.dictate)
+      let request = try XCTUnwrap(input.requests.last)
+      request.succeed(unopened: airPods)
+      input.onLevel?(request.id, 0.5)
+      await drainInputEvents()
+      XCTAssertEqual(model.phase, .recording)
+      model.cancel()
+    }
+    XCTAssertEqual(notices, ["Using Built-in"])
+  }
+
   func testHighLatencyMicrophoneDrainsInFlightAudioBeforeFinishingSpeech() async throws {
     let gate = DrainGate()
     let model = try makeModel(tailDrainSleep: { duration in
@@ -393,10 +408,11 @@ private final class PendingInput: RecordingInput {
     let fromHold: Bool
     let completion: @MainActor (Result<PreparedMicrophone, Error>) -> Void
 
-    @MainActor func succeed(tailDrain: TimeInterval = 0) {
+    @MainActor func succeed(unopened: Microphone? = nil, tailDrain: TimeInterval = 0) {
       completion(
         .success(
-          PreparedMicrophone(Microphone(id: "built-in", name: "Built-in"), tailDrain: tailDrain))
+          PreparedMicrophone(
+            Microphone(id: "built-in", name: "Built-in"), unopened: unopened, tailDrain: tailDrain))
       )
     }
   }

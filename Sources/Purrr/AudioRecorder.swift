@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import OSLog
 
 enum AudioRecorderError: LocalizedError {
   case microphoneDenied
@@ -17,10 +18,13 @@ enum AudioRecorderError: LocalizedError {
 
 struct PreparedMicrophone: Sendable {
   let microphone: Microphone
+  /// The microphone that should have been used, when it is connected but could not be opened.
+  let unopened: Microphone?
   let tailDrain: TimeInterval
 
-  init(_ microphone: Microphone, tailDrain: TimeInterval = 0) {
+  init(_ microphone: Microphone, unopened: Microphone? = nil, tailDrain: TimeInterval = 0) {
     self.microphone = microphone
+    self.unopened = unopened
     self.tailDrain = tailDrain
   }
 }
@@ -43,11 +47,15 @@ protocol RecordingInput: AnyObject {
 
 /// Records 16 kHz, mono, signed 16-bit PCM.
 final class AudioRecorder: NSObject, RecordingInput {
+  private static let logger = Logger(
+    subsystem: "io.github.kaiix.purrr", category: "AudioRecorder")
+
   // Serializes session changes, so a held recording can start without blocking keyboard events.
   private let sessionQueue = DispatchQueue(
     label: "io.github.kaiix.purrr.audio-session", qos: .userInteractive)
   private var session: AVCaptureSession?
   private var device: AVCaptureDevice?
+  private var unopened: Microphone?
   private var sessionID: UInt64?
 
   private let recordingQueue = DispatchQueue(
@@ -121,7 +129,8 @@ final class AudioRecorder: NSObject, RecordingInput {
         }
         self.sessionID = sessionID
         return PreparedMicrophone(
-          Microphone(device), tailDrain: Microphone.tailDrainDuration(for: device))
+          Microphone(device), unopened: self.unopened,
+          tailDrain: Microphone.tailDrainDuration(for: device))
       }
       DispatchQueue.main.async { completion(result) }
     }
@@ -158,6 +167,27 @@ final class AudioRecorder: NSObject, RecordingInput {
       throw AudioRecorderError.microphoneDenied
     }
     stopSession()
+    // After a Bluetooth microphone reconnects, Core Audio can leave this process unable to open
+    // it until Purrr restarts, although it is listed as connected. Record from another one then.
+    let candidates = Microphone.candidates(for: microphone)
+    for device in candidates {
+      guard let session = openSession(on: device, buffer: buffer) else {
+        Self.logger.error("Could not open microphone: \(device.localizedName, privacy: .private)")
+        continue
+      }
+      self.session = session
+      self.device = device
+      if let first = candidates.first, first.uniqueID != device.uniqueID {
+        unopened = Microphone(first)
+      }
+      return
+    }
+    throw AudioRecorderError.unavailable
+  }
+
+  private func openSession(on device: AVCaptureDevice, buffer: RecordingBuffer)
+    -> AVCaptureSession?
+  {
     let session = AVCaptureSession()
     let output = AVCaptureAudioDataOutput()
     output.audioSettings = [
@@ -170,24 +200,20 @@ final class AudioRecorder: NSObject, RecordingInput {
       AVLinearPCMIsNonInterleaved: false,
     ]
     output.setSampleBufferDelegate(buffer, queue: recordingQueue)
-    guard let device = Microphone.device(for: microphone),
-      let input = try? AVCaptureDeviceInput(device: device),
+    guard let input = try? AVCaptureDeviceInput(device: device),
       session.canAddInput(input), session.canAddOutput(output)
-    else {
-      throw AudioRecorderError.unavailable
-    }
+    else { return nil }
     session.addInput(input)
     session.addOutput(output)
     session.startRunning()
-    guard session.isRunning else { throw AudioRecorderError.unavailable }
-    self.session = session
-    self.device = device
+    return session.isRunning ? session : nil
   }
 
   private func stopSession() {
     session?.stopRunning()
     session = nil
     device = nil
+    unopened = nil
     sessionID = nil
   }
 

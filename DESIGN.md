@@ -234,7 +234,7 @@ The signature component is a nonactivating control capsule (`{components.transcr
 
 ### Microphone Notice
 
-When a recording uses a different microphone from the previous one, or another stands in for the chosen one, a 32-point charcoal capsule appears 8 points above the strip with an orange microphone symbol and “Using” followed by the device name. It is as wide as its text needs, truncates long names in the middle, ignores clicks, and leaves after four seconds. It appears as the waveform goes live, so it also means the named microphone is ready. The strip itself keeps its size and content.
+When a recording uses a different microphone from the previous one, or another stands in for the one it should have used, a 32-point charcoal capsule appears 8 points above the strip with an orange microphone symbol and “Using” followed by the device name. It is as wide as its text needs, truncates long names in the middle, ignores clicks, and leaves after four seconds. It appears as the waveform goes live, so it also means the named microphone is ready. The strip itself keeps its size and content.
 
 ## Do's and Don'ts
 

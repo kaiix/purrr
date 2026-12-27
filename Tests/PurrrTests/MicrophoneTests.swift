@@ -81,6 +81,12 @@ final class MicrophoneTests: XCTestCase {
     XCTAssertEqual(Microphone.device(for: missing)?.uniqueID, Microphone.systemDefault?.id)
   }
 
+  func testCandidatesStartWithTheIntendedMicrophoneAndNeverRepeat() {
+    let ids = Microphone.candidates(for: nil).map(\.uniqueID)
+    XCTAssertEqual(ids.first, Microphone.systemDefault?.id)
+    XCTAssertEqual(Set(ids).count, ids.count)
+  }
+
   func testMissingChoiceIsAnnouncedOnceUntilItReturns() {
     let usb = Microphone(id: "usb-1", name: "USB Mic")
     let builtIn = Microphone(id: "built-in", name: "MacBook Mic")

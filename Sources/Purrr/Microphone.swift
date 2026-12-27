@@ -33,6 +33,16 @@ struct Microphone: Codable, Hashable, Identifiable {
     return systemDefaultDevice
   }
 
+  /// Devices to try in order: the one to record from, then stand-ins if it cannot be opened.
+  static func candidates(for choice: Microphone?) -> [AVCaptureDevice] {
+    let builtIn = AVCaptureDevice.DiscoverySession(
+      deviceTypes: [.microphone], mediaType: .audio, position: .unspecified
+    ).devices.first { UInt32(bitPattern: $0.transportType) == kAudioDeviceTransportTypeBuiltIn }
+    var seen = Set<String>()
+    return [device(for: choice), systemDefaultDevice, builtIn].compactMap { $0 }
+      .filter { seen.insert($0.uniqueID).inserted }
+  }
+
   private static let bluetoothDrainFloor: TimeInterval = 0.15
   private static let minimumReportedDrain: TimeInterval = 0.06
   private static let maximumTailDrain: TimeInterval = 0.25

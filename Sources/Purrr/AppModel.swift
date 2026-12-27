@@ -653,7 +653,7 @@ final class AppModel: ObservableObject {
           "Recording ready (ms): audio=\((readyAt - speechStartedAt) * 1_000, format: .fixed(precision: 1)) total=\((readyAt - triggeredAt) * 1_000, format: .fixed(precision: 1))"
         )
         self.activeTailDrain = prepared.tailDrain
-        self.unannouncedMicrophone = (chosen, prepared.microphone)
+        self.unannouncedMicrophone = (prepared.unopened ?? chosen, prepared.microphone)
         self.audioRecorder.startStreaming(sessionID: sessionID)
         self.phase = .recording
         self.sessionStartedAt = Date()

@@ -133,6 +133,8 @@ If the chosen device is disconnected, Purrr must record from the system default,
 
 The same notice appears whenever a recording uses a different microphone from the previous one, such as after AirPods connect and become the system default, including when Purrr restarted in between. It appears when the first sound arrives, not while a Bluetooth microphone is still waking.
 
+If a connected microphone cannot be opened, Purrr must record from the system default or, failing that, the built-in microphone, and name it with the same notice. Core Audio can leave a running app unable to open a Bluetooth microphone after it reconnects, until the app restarts.
+
 If the microphone in use disappears during a recording, Purrr must finish with the audio captured so far.
 
 ## 8. Minimal Architecture
