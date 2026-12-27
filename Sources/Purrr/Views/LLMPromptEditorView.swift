@@ -22,13 +22,12 @@ struct LLMPromptEditorView: View {
       if !llmAvailable {
         Section {
           HStack {
-            Label(
+            StatusLabel(
               llmState == .off
                 ? "The LLM is off. Prompts are saved but not used."
                 : "The LLM isn’t set up. Prompts are saved but not used.",
-              systemImage: "exclamationmark.circle.fill"
+              symbol: "exclamationmark.circle.fill", tint: .orange
             )
-            .foregroundStyle(.orange)
             Spacer()
             Button("Open LLM", action: onOpenLLM)
           }

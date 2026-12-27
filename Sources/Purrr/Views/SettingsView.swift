@@ -41,7 +41,7 @@ struct SettingsView: View {
         VocabularyView(
           vocabulary: model.vocabulary, editRequest: $model.vocabularyEditRequest,
           suggestionRequest: $model.vocabularySuggestionRequest,
-          llmAvailable: settings.llmEnabled && settings.isLLMConfigured,
+          llmState: llmState,
           onReview: { model.reviewVocabularyEdits() }
         )
       }
@@ -69,9 +69,9 @@ struct SettingsView: View {
   private var height: CGFloat {
     let preferred: CGFloat =
       switch model.settingsTab {
-      case .general: 572
+      case .general: 592
       case .llm: 520
-      case .prompts: 690
+      case .prompts: 708
       case .vocabulary: 590
       }
     return min(preferred, (NSScreen.main?.visibleFrame.height ?? 900) - 64)
@@ -93,12 +93,10 @@ struct SettingsView: View {
           }
         }
         if let shortcutError {
-          Label(shortcutError, systemImage: "exclamationmark.triangle.fill")
-            .foregroundStyle(.red)
+          StatusLabel(shortcutError, symbol: "exclamationmark.triangle.fill", tint: .red)
             .font(.callout)
         } else if let warning = model.shortcutWarning {
-          Label(warning, systemImage: "exclamationmark.triangle.fill")
-            .foregroundStyle(.orange)
+          StatusLabel(warning, symbol: "exclamationmark.triangle.fill", tint: .orange)
             .font(.callout)
         } else if functionKeyHasSystemAction {
           Text("If Fn also opens something else, change “Press 🌐 key to” in Keyboard settings.")
@@ -110,8 +108,7 @@ struct SettingsView: View {
       } footer: {
         HStack(alignment: .firstTextBaseline) {
           Text("Press to start and finish, or hold to speak. Esc cancels.")
-            .foregroundStyle(.secondary)
-          Spacer()
+            .settingsFooter()
           Button("Restore Defaults") {
             shortcutError = nil
             settings.restoreDefaultBindings()
@@ -135,7 +132,7 @@ struct SettingsView: View {
         }
         permissionRow(
           title: "Accessibility",
-          detail: "Needed to insert text and reserve shortcuts.",
+          detail: "Needed to insert text, use shortcuts, and see your edits.",
           granted: accessibilityGranted,
           actionTitle: "Allow"
         ) {
@@ -221,9 +218,8 @@ struct SettingsView: View {
           }
         }
         if llmState == .needsSetup {
-          Label("Finish setup below.", systemImage: "exclamationmark.circle.fill")
+          StatusLabel("Finish setup below.", symbol: "exclamationmark.circle.fill", tint: .orange)
             .font(.callout)
-            .foregroundStyle(.orange)
         }
       }
 
@@ -370,17 +366,14 @@ struct SettingsView: View {
     case (.testing, _):
       ProgressView().controlSize(.small)
     case (.succeeded, _):
-      Label("Connected", systemImage: "checkmark.circle.fill")
-        .foregroundStyle(.green)
+      StatusLabel("Connected", symbol: "checkmark.circle.fill", tint: .green)
     case (.failed(let message), _):
-      Label(message, systemImage: "xmark.circle.fill")
-        .foregroundStyle(.red)
+      StatusLabel(message, symbol: "xmark.circle.fill", tint: .red)
         .lineLimit(3)
     case (.idle, .failed(let message)):
       // Many OpenAI-compatible APIs cannot list models; a typed name still works.
       VStack(alignment: .leading, spacing: 2) {
-        Label(message, systemImage: "exclamationmark.circle.fill")
-          .foregroundStyle(.orange)
+        StatusLabel(message, symbol: "exclamationmark.circle.fill", tint: .orange)
           .lineLimit(3)
         Text("You can still type the model name.")
           .font(.caption)
@@ -484,9 +477,13 @@ enum LLMState {
 }
 
 extension View {
-  // Grouped-form footers otherwise wrap their second line toward the trailing edge.
+  // Grouped-form footers otherwise wrap their second line toward the trailing edge. SwiftPM links
+  // Purrr against its deployment target, and in that older form style they also use body text and
+  // start 10 points left of the rows above.
   func settingsFooter() -> some View {
-    foregroundStyle(.secondary)
+    font(.subheadline)
+      .foregroundStyle(.secondary)
+      .padding(.leading, 10)
       .multilineTextAlignment(.leading)
       .frame(maxWidth: .infinity, alignment: .leading)
   }

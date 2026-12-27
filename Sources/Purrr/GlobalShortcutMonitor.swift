@@ -135,7 +135,7 @@ final class GlobalShortcutMonitor {
         needsEventTap ? "Allow Accessibility to hold keys or use a modifier on its own." : nil)
     } else {
       onRegistrationChange?(
-        "Couldn’t reserve \(failed.joined(separator: " and ")). Allow Accessibility or choose another shortcut."
+        "Couldn’t use \(failed.joined(separator: " and ")). Allow Accessibility or choose another shortcut."
       )
     }
   }

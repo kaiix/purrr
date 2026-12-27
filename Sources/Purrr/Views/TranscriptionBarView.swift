@@ -30,8 +30,12 @@ struct TranscriptionBarView: View {
       case .recognizing, .processing, .delivering:
         workingStatus.transition(.opacity)
       case .succeeded:
-        resultStatus(symbol: "checkmark", tint: .green, title: successTitle)
-          .transition(.opacity)
+        resultStatus(
+          symbol: model.successHasProblem ? "exclamationmark" : "checkmark",
+          tint: model.successHasProblem ? .orange : .green, title: model.successTitle
+        )
+        .help(model.statusMessage)
+        .transition(.opacity)
       case .failed:
         failureStatus.transition(.opacity)
       }
@@ -197,13 +201,6 @@ struct TranscriptionBarView: View {
   private var countdownText: String {
     let seconds = max(0, Int(model.remainingTime.rounded(.up)))
     return String(format: "%d:%02d", seconds / 60, seconds % 60)
-  }
-
-  private var successTitle: String {
-    if model.statusMessage.localizedCaseInsensitiveContains("copied") {
-      return "Copied"
-    }
-    return model.statusMessage
   }
 
   private var accessibilitySummary: String {
@@ -375,12 +372,26 @@ private struct StripCircleButtonStyle: ButtonStyle {
 // Text actions on the charcoal capsules share the Cancel button's quiet fill.
 struct StripTextButtonStyle: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
+    StripTextButton(configuration: configuration)
+  }
+}
+
+private struct StripTextButton: View {
+  let configuration: ButtonStyleConfiguration
+  @State private var isHovered = false
+
+  var body: some View {
     configuration.label
       .font(.system(size: 12, weight: .medium))
       .foregroundStyle(.white.opacity(0.94))
       .padding(.horizontal, 11)
       .frame(height: 24)
-      .background(Color.white.opacity(configuration.isPressed ? 0.25 : 0.14), in: Capsule())
-      .contentShape(Capsule())
+      .background(
+        Color.white.opacity(configuration.isPressed ? 0.25 : (isHovered ? 0.2 : 0.14)),
+        in: Capsule(style: .circular)
+      )
+      .contentShape(Capsule(style: .circular))
+      .onHover { isHovered = $0 }
+      .animation(.easeOut(duration: 0.1), value: isHovered)
   }
 }

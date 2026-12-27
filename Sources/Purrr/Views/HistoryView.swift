@@ -37,7 +37,7 @@ struct HistoryView: View {
         history.deleteAll()
       }
     } message: {
-      Text("All audio and text are deleted from this Mac.")
+      Text("Recordings and text can’t be recovered. Saved words are kept.")
     }
   }
 
@@ -62,7 +62,7 @@ struct HistoryView: View {
       }
       .disabled(history.entries.isEmpty)
     }
-    .padding(.horizontal, 24)
+    .padding(.horizontal, 16)
     .padding(.vertical, 10)
   }
 
@@ -276,14 +276,18 @@ private struct HistoryRow: View {
         .fontWeight(.semibold)
       Text(entry.completedAt.formatted(date: .omitted, time: .shortened))
       if let note {
-        Text(note.text)
-          .foregroundStyle(note.color)
-          .lineLimit(1)
+        Group {
+          if let tint = note.tint {
+            StatusLabel(note.text, symbol: "exclamationmark.circle.fill", tint: tint)
+          } else {
+            Text(note.text)
+          }
+        }
+        .lineLimit(1)
       }
       Spacer(minLength: 12)
       if let copied {
-        Label(copied, systemImage: "checkmark")
-          .foregroundStyle(.green)
+        StatusLabel(copied, symbol: "checkmark", tint: .green)
       } else if isHovered, leadText != nil {
         Text("Click to copy")
           .foregroundStyle(.tertiary)
@@ -292,8 +296,13 @@ private struct HistoryRow: View {
         Button {
           model.retry(entry)
         } label: {
-          Label("Retry", systemImage: "arrow.clockwise")
-            .foregroundStyle(Color.accentColor)
+          HStack(spacing: 3) {
+            Image(systemName: "arrow.clockwise")
+              .accessibilityHidden(true)
+            Text("Retry")
+          }
+          .foregroundStyle(Color.accentColor)
+          .contentShape(Rectangle())
         }
         .disabled(
           model.phase.isActive || (entry.audioFileName == nil && entry.rawTranscript == nil)
@@ -325,7 +334,9 @@ private struct HistoryRow: View {
     let llmFailed = entry.usedRawFallback || entry.failureStage == .languageModel
     var processed = Stage(label: entry.mode == .translate ? "Translated" : "Polished")
     if llmFailed {
-      processed.placeholder = "LLM failed"
+      // A failed row already shows its reason in the caption; a fallback row has only this.
+      let reason = entry.usedRawFallback ? entry.failureMessage : nil
+      processed.placeholder = reason.map { "Failed: \($0)" } ?? "LLM failed"
     } else if processedText == nil {
       processed.placeholder = "Not available"
     } else if processedText == transcript {
@@ -339,7 +350,7 @@ private struct HistoryRow: View {
       final.placeholder =
         switch entry.submissionState {
         case .pending: "Watching for edits…"
-        case .cancelled: "Editing cancelled"
+        case .cancelled: "Editing canceled"
         case .confirmed, .notObserved, .unknown: "Not captured"
         }
     } else if finalText == processedText {
@@ -355,17 +366,18 @@ private struct HistoryRow: View {
     ]
   }
 
-  private var note: (text: String, color: Color)? {
+  // Only a problem carries a tint; it is shown on a symbol beside the words.
+  private var note: (text: String, tint: Color?)? {
     switch entry.status {
     case .failed:
       return (entry.failureMessage ?? "Failed", .red)
     case .dismissed:
-      return (entry.failureStage == nil ? "Cancelled" : "No speech", .secondary)
+      return (entry.failureStage == nil ? "Canceled" : "No speech", nil)
     case .retrying:
-      return ("Retrying…", .secondary)
+      return ("Retrying…", nil)
     case .succeeded:
       if entry.usedRawFallback { return ("Not polished", .orange) }
-      return entry.submissionState == .pending ? ("Watching for edits…", .secondary) : nil
+      return entry.submissionState == .pending ? ("Watching for edits…", nil) : nil
     }
   }
 }

@@ -48,7 +48,7 @@ Scripts/package_app.sh
 ## First Run
 
 1. Purrr opens Settings automatically on first launch. You can reopen it from the menu bar.
-2. In Settings, choose **Request Access** for Microphone and approve the macOS prompt.
+2. In Settings, choose **Allow** for Microphone and approve the macOS prompt.
 3. Grant Accessibility permission for automatic text insertion and global shortcuts.
 4. To use text cleanup or translation, enable LLM processing, enter an OpenAI-compatible Base URL and API key, and load and select a model. For Translate, choose English or Simplified Chinese as the target language. You can also edit the Dictate and Translate prompts.
 5. Press `Option-Space` to start Dictate and press it again to finish, or hold `Fn` while you speak.

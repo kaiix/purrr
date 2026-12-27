@@ -34,6 +34,9 @@ final class AppModel: ObservableObject {
   @Published private(set) var elapsed: TimeInterval = 0
   @Published private(set) var statusMessage: String = ""
   @Published private(set) var failureTitle = "Failed"
+  @Published private(set) var successTitle = ""
+  // The text is safe, but something the user should know about went wrong.
+  @Published private(set) var successHasProblem = false
   // The Settings tab that fixes the current failure, when there is one.
   @Published private(set) var failureAction: SettingsTab?
   @Published private(set) var connectionTestStatus: ConnectionTestStatus = .idle
@@ -321,7 +324,7 @@ final class AppModel: ObservableObject {
   private var canStartSession: Bool {
     guard !isRequestingPermission else { return false }
     if case .failed = phase { return true }
-    return phase == .idle
+    return phase == .idle || phase == .succeeded
   }
 
   private func startSession(_ mode: SessionMode, isHold: Bool, triggeredAt: TimeInterval) {
@@ -329,7 +332,7 @@ final class AppModel: ObservableObject {
     defer { discardHeldAudio() }
     guard canStartSession else { return }
     if phase != .idle {
-      // A new attempt replaces the last failure, along with its scheduled dismissal.
+      // A new attempt replaces the last result, along with its scheduled dismissal.
       currentSessionID &+= 1
       resetSession()
       panelController?.hide()
@@ -415,7 +418,7 @@ final class AppModel: ObservableObject {
       processedText: nil,
       targetLanguage: activeTargetLanguage,
       status: .dismissed,
-      failureMessage: "Cancelled"
+      failureMessage: "Canceled"
     )
     resetSession()
     panelController?.hide()
@@ -433,7 +436,7 @@ final class AppModel: ObservableObject {
         rawTranscript: pendingTranscript,
         processedText: nil,
         status: .dismissed,
-        failureMessage: "Cancelled"
+        failureMessage: "Canceled"
       )
     } else if let mode = activeMode {
       history.add(
@@ -443,7 +446,7 @@ final class AppModel: ObservableObject {
         processedText: nil,
         targetLanguage: activeTargetLanguage,
         status: .dismissed,
-        failureMessage: "Cancelled"
+        failureMessage: "Canceled"
       )
     }
     resetSession()
@@ -499,7 +502,6 @@ final class AppModel: ObservableObject {
       !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     {
       phase = .processing
-      statusMessage = "Processing again"
       Task {
         await processTranscript(source)
       }
@@ -513,7 +515,6 @@ final class AppModel: ObservableObject {
 
     currentSessionID &+= 1
     phase = .recognizing
-    statusMessage = "Using retained audio"
     do {
       try speechEngine.start(sessionID: currentSessionID)
       let chunkSize = 6_400
@@ -583,7 +584,7 @@ final class AppModel: ObservableObject {
         modelListStatus = .loaded
       } catch {
         availableLLMModels = []
-        modelListStatus = .failed("Couldn't load models. \(error.localizedDescription)")
+        modelListStatus = .failed("Couldn’t load models. \(error.localizedDescription)")
       }
     }
   }
@@ -628,7 +629,6 @@ final class AppModel: ObservableObject {
     pendingRecording = nil
     elapsed = 0
     audioLevel.send(nil)
-    statusMessage = mode.title
 
     let sessionID = currentSessionID
     do {
@@ -696,7 +696,7 @@ final class AppModel: ObservableObject {
         mode: mode, recording: recording, rawTranscript: nil, processedText: nil,
         targetLanguage: activeTargetLanguage, status: failure == nil ? .dismissed : .failed,
         failureStage: failure == nil ? nil : .speechRecognition,
-        failureMessage: failure ?? "Cancelled")
+        failureMessage: failure ?? "Canceled")
     }
     resetSession()
     if let failure {
@@ -732,7 +732,6 @@ final class AppModel: ObservableObject {
     stopClock()
     audioLevel.send(nil)
     phase = .recognizing
-    statusMessage = "Waiting for final text"
     finishStopRecording()
   }
 
@@ -745,7 +744,6 @@ final class AppModel: ObservableObject {
     stopClock()
     audioLevel.send(nil)
     phase = .recognizing
-    statusMessage = "Waiting for final text"
     let drain = activeTailDrain
     guard drain > 0 else {
       finishStopRecording()
@@ -815,13 +813,6 @@ final class AppModel: ObservableObject {
 
     if mode == .translate || settings.llmEnabled {
       phase = .processing
-      statusMessage =
-        mode == .translate
-        ? "Into \((activeTargetLanguage ?? settings.targetLanguage).title)"
-        : (configuration.dictatePrompt.isEmpty
-          ? (configuration.activeInstructions(for: .dictate).isEmpty
-            ? "Checking spellings" : "Applying instructions")
-          : "Polishing text")
       do {
         switch mode {
         case .dictate:
@@ -864,13 +855,16 @@ final class AppModel: ObservableObject {
         failureMessage: fallbackMessage,
         usedRawFallback: usedFallback
       )
-      showSuccess("Done")
+      if let fallbackMessage {
+        showUnpolished(fallbackMessage)
+      } else {
+        showSuccess("Done")
+      }
       return
     }
 
     destinationRecoveryTask?.cancel()
     phase = .delivering
-    statusMessage = "Returning to the original app"
     let preparedObservation = submittedTextObserver.prepare(
       destination: destination,
       processedText: output
@@ -899,7 +893,19 @@ final class AppModel: ObservableObject {
       failureMessage: fallbackMessage,
       usedRawFallback: usedFallback
     )
-    showSuccess(deliveryResult.message)
+    if case .pasted = deliveryResult {
+      if let fallbackMessage {
+        showUnpolished(fallbackMessage)
+      } else {
+        showSuccess(deliveryResult.message)
+      }
+    } else {
+      // Getting the text into place matters more than how it was processed.
+      var hasProblem = false
+      if case .copiedBecausePasteFailed = deliveryResult { hasProblem = true }
+      showSuccess(
+        deliveryResult.message, title: deliveryResult.title, hasProblem: hasProblem, lingers: true)
+    }
   }
 
   private func finishEmptySession() {
@@ -970,10 +976,21 @@ final class AppModel: ObservableObject {
     scheduleReset(after: 2.5)
   }
 
-  private func showSuccess(_ message: String) {
+  private func showUnpolished(_ reason: String) {
+    showSuccess(
+      "The LLM failed, so the transcript was used. \(reason)", title: "Not polished",
+      hasProblem: true, lingers: true)
+  }
+
+  /// `lingers` gives a result with something to read or do as long as a failure.
+  private func showSuccess(
+    _ message: String, title: String? = nil, hasProblem: Bool = false, lingers: Bool = false
+  ) {
+    successTitle = title ?? message
+    successHasProblem = hasProblem
     phase = .succeeded
     statusMessage = message
-    scheduleReset(after: 1)
+    scheduleReset(after: lingers ? 2.5 : 1, holdsWhileHovered: lingers)
   }
 
   private static func failureTitle(for stage: FailureStage) -> String {
@@ -996,12 +1013,14 @@ final class AppModel: ObservableObject {
     scheduleReset(after: 2.5)
   }
 
-  private func scheduleReset(after delay: TimeInterval) {
+  private func scheduleReset(after delay: TimeInterval, holdsWhileHovered: Bool = true) {
     let scheduledSessionID = currentSessionID
     Task {
       try? await Task.sleep(for: .seconds(delay))
-      // A failure stays up while the pointer is over it.
-      while isStripHovered, case .failed = phase, currentSessionID == scheduledSessionID {
+      // Anything with more to read stays up while the pointer is over it.
+      while holdsWhileHovered, isStripHovered, !phase.canFinishRecording,
+        currentSessionID == scheduledSessionID
+      {
         try? await Task.sleep(for: .milliseconds(250))
       }
       guard currentSessionID == scheduledSessionID, !phase.canFinishRecording else { return }

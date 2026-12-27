@@ -1,5 +1,6 @@
 import CPurrrSpeechBridge
 import Foundation
+import OSLog
 
 enum SpeechEngineEvent {
   case connecting
@@ -33,6 +34,8 @@ private let speechBridgeCallback:
   }
 
 final class DoubaoImeSpeechEngine: SpeechEngine {
+  private static let logger = Logger(subsystem: "io.github.kaiix.purrr", category: "Speech")
+
   var onEvent: ((UInt64, SpeechEngineEvent) -> Void)?
 
   private var handle: OpaquePointer?
@@ -98,7 +101,11 @@ final class DoubaoImeSpeechEngine: SpeechEngine {
     case 1: event = .ready
     case 2: event = .interim(message)
     case 3: event = .final(message)
-    case 4: event = .failed(message)
+    case 4:
+      // The bridge puts the technical detail after the line meant for the user.
+      let lines = message.split(separator: "\n", maxSplits: 1).map(String.init)
+      Self.logger.error("Speech recognition error: \(lines.last ?? "unknown")")
+      event = .failed(lines.first ?? "Speech recognition failed.")
     case 5: event = .cancelled
     default: return
     }
@@ -112,6 +119,6 @@ enum SpeechEngineError: LocalizedError {
   case unavailable
 
   var errorDescription: String? {
-    "The Doubao IME speech engine could not be initialized."
+    "Couldn’t start speech recognition."
   }
 }

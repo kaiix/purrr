@@ -1,3 +1,5 @@
+import AppKit
+import Combine
 import XCTest
 
 @testable import Purrr
@@ -6,10 +8,17 @@ import XCTest
 final class RecordingStartupTests: XCTestCase {
   private let input = PendingInput()
   private let speech = TestSpeechEngine()
+  private let pasteboard = NSPasteboard.withUniqueName()
   private var notices: [String] = []
+
+  override func tearDown() {
+    pasteboard.releaseGlobally()
+    super.tearDown()
+  }
 
   private func makeModel(
     lastUsedMicrophoneID: String? = nil,
+    textProcessor: any TextProcessor = OpenAICompatibleTextProcessor(),
     tailDrainSleep: @escaping @Sendable (TimeInterval) async throws -> Void = {
       try await Task.sleep(for: .seconds($0))
     }
@@ -27,8 +36,9 @@ final class RecordingStartupTests: XCTestCase {
       settings: settings,
       history: HistoryStore(storageURL: root),
       vocabularyStore: VocabularyStore(storageURL: root),
-      delivery: TextDeliveryService(frontmostApplication: { nil }), audioRecorder: input,
-      speechEngine: speech, tailDrainSleep: tailDrainSleep,
+      delivery: TextDeliveryService(frontmostApplication: { nil }, pasteboard: pasteboard),
+      audioRecorder: input,
+      speechEngine: speech, textProcessor: textProcessor, tailDrainSleep: tailDrainSleep,
       showMicrophoneNotice: { [weak self] in self?.notices.append($0) })
   }
 
@@ -165,6 +175,48 @@ final class RecordingStartupTests: XCTestCase {
     // The message must not block the next attempt.
     model.toggle(.dictate)
     XCTAssertEqual(model.phase, .starting)
+  }
+
+  func testTextThatCannotBeInsertedIsCopiedWithoutBlockingTheNextRecording() async throws {
+    let model = try makeModel()
+    model.toggle(.dictate)
+    let request = try XCTUnwrap(input.requests.first)
+    request.succeed()
+    model.toggle(.dictate)
+    speech.onEvent?(request.id, .final("Ship it"))
+    try await waitForSuccess(model)
+
+    XCTAssertEqual(pasteboard.string(forType: .string), "Ship it")
+    XCTAssertEqual(model.successTitle, "Copied")
+    XCTAssertTrue(model.statusMessage.contains("Press ⌘V to paste."))
+    model.toggle(.dictate)
+    XCTAssertEqual(model.phase, .starting)
+  }
+
+  func testFailedPolishingIsReportedWithItsReason() async throws {
+    let model = try makeModel(textProcessor: FailingTextProcessor())
+    model.settings.baseURL = "https://models.invalid/v1"
+    model.settings.apiKey = "synthetic-key"
+    model.settings.model = "sample"
+    model.settings.llmEnabled = true
+    // A retry keeps its result in History, so the outcome does not depend on the focused app.
+    let id = model.history.add(
+      mode: .dictate, recording: nil, rawTranscript: "ship it", processedText: "ship it",
+      targetLanguage: nil, status: .succeeded, failureStage: .languageModel, usedRawFallback: true)
+    model.retry(try XCTUnwrap(model.history.entry(id: id)))
+    try await waitForSuccess(model)
+
+    XCTAssertEqual(model.successTitle, "Not polished")
+    XCTAssertTrue(model.successHasProblem)
+    XCTAssertTrue(model.statusMessage.contains("Rate limit reached."))
+    XCTAssertEqual(model.history.entry(id: id)?.failureMessage, "Rate limit reached.")
+  }
+
+  private func waitForSuccess(_ model: AppModel) async throws {
+    let succeeded = expectation(description: "Session succeeded")
+    let observation = model.$phase.first { $0 == .succeeded }.sink { _ in succeeded.fulfill() }
+    defer { observation.cancel() }
+    await fulfillment(of: [succeeded], timeout: 2)
   }
 
   func testSwitchedMicrophoneIsNamedOnceItDeliversSound() async throws {
@@ -467,6 +519,26 @@ private final class PendingInput: RecordingInput {
     stoppedAudio = captured
     return AudioRecording(pcmData: captured, duration: 0.1)
   }
+}
+
+private struct FailingTextProcessor: TextProcessor {
+  private var failure: TextProcessorError { .requestFailed("Rate limit reached.") }
+
+  func dictate(_ transcript: String, configuration: LLMConfiguration) async throws -> String {
+    throw failure
+  }
+
+  func translate(
+    _ transcript: String, targetLanguage: TranslationLanguage, configuration: LLMConfiguration
+  ) async throws -> String { throw failure }
+
+  func validate(configuration: LLMConfiguration) async throws { throw failure }
+
+  func listModels(baseURL: String, apiKey: String) async throws -> [String] { throw failure }
+
+  func reviewVocabulary(
+    _ candidates: [VocabularyCandidate], configuration: LLMConfiguration
+  ) async throws -> [VocabularyReviewDecision] { throw failure }
 }
 
 private final class TestSpeechEngine: SpeechEngine {

@@ -123,7 +123,7 @@ struct KeyBindingsRow: View {
       chip($binding)
     }
     if recorder.mode == mode {
-      Button("Type a key…") { recorder.stop() }
+      Button("Type a shortcut…") { recorder.stop() }
         .font(.system(size: 13, weight: .medium, design: .rounded))
         .buttonStyle(.bordered)
         .tint(.accentColor)
@@ -136,8 +136,8 @@ struct KeyBindingsRow: View {
       }
       .buttonStyle(.bordered)
       .disabled(isFull)
-      .help(isFull ? "Up to \(KeyBinding.maximumPerMode) keys" : "Add a key")
-      .accessibilityLabel("Add a key for \(mode.title)")
+      .help(isFull ? "Up to \(KeyBinding.maximumPerMode) shortcuts" : "Add a shortcut")
+      .accessibilityLabel("Add a shortcut for \(mode.title)")
     }
   }
 

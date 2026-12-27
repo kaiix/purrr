@@ -8,7 +8,7 @@ struct VocabularyView: View {
   }
 
   @ObservedObject var vocabulary: VocabularyStore
-  var llmAvailable: Bool
+  var llmState: LLMState
   var onReview: () -> Void
   @Binding private var editRequest: UUID?
   @Binding private var suggestionRequest: String?
@@ -21,14 +21,16 @@ struct VocabularyView: View {
   init(
     vocabulary: VocabularyStore, editRequest: Binding<UUID?> = .constant(nil),
     suggestionRequest: Binding<String?> = .constant(nil),
-    llmAvailable: Bool = false, onReview: @escaping () -> Void = {}
+    llmState: LLMState = .off, onReview: @escaping () -> Void = {}
   ) {
     self.vocabulary = vocabulary
-    self.llmAvailable = llmAvailable
+    self.llmState = llmState
     self.onReview = onReview
     _editRequest = editRequest
     _suggestionRequest = suggestionRequest
   }
+
+  private var llmAvailable: Bool { llmState == .ready }
 
   var body: some View {
     ScrollViewReader { reader in
@@ -44,22 +46,23 @@ struct VocabularyView: View {
             if !vocabulary.collectsEdits || llmAvailable {
               Text(
                 vocabulary.collectsEdits
-                  ? "Learns names and terms from your edits and fixes their spelling. Words are sent to your LLM."
+                  ? "Fixes names and terms, and learns them from your edits. Words and edits go to your LLM."
                   : "Nothing is learned or corrected. Saved words are kept."
               )
             }
           }
           if vocabulary.collectsEdits && !llmAvailable {
-            Label(
-              "Requires an enabled, configured LLM.", systemImage: "exclamationmark.circle.fill"
+            StatusLabel(
+              llmState == .off
+                ? "The LLM is off. Words are saved but not used."
+                : "The LLM isn’t set up. Words are saved but not used.",
+              symbol: "exclamationmark.circle.fill", tint: .orange
             )
             .font(.callout)
-            .foregroundStyle(.orange)
           }
           if let message = vocabulary.storageError ?? errorMessage ?? vocabulary.reviewError {
-            Label(message, systemImage: "exclamationmark.triangle.fill")
+            StatusLabel(message, symbol: "exclamationmark.triangle.fill", tint: .red)
               .font(.callout)
-              .foregroundStyle(.red)
           }
         }
 
@@ -231,27 +234,33 @@ private struct VocabularyWordRow: View {
             editingWordID = nil
             errorMessage = nil
           }
+          .keyboardShortcut(.cancelAction)
         }
         .frame(minHeight: 22)
-        TextField(
-          "Heard as", text: $editedMishearings,
-          prompt: Text("Heard as (optional, comma-separated)")
-        )
-        .labelsHidden()
-        .textFieldStyle(.roundedBorder)
+        HStack(spacing: 8) {
+          Text("Heard as")
+            .foregroundStyle(.secondary)
+            .accessibilityHidden(true)
+          TextField(
+            "Heard as", text: $editedMishearings, prompt: Text("Optional, comma-separated")
+          )
+          .labelsHidden()
+          .textFieldStyle(.roundedBorder)
+          .onSubmit(save)
+          .accessibilityLabel("Heard as for \(word.term)")
+        }
         .font(.callout)
-        .onSubmit(save)
-        .accessibilityLabel("Heard as for \(word.term)")
       } else {
         HStack(spacing: 8) {
           VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
               Text(word.term)
               if isUnchecked {
-                Text("Not checked · not used yet")
-                  .font(.caption)
-                  .foregroundStyle(.orange)
-                  .help("Edit and save this word to start using it.")
+                StatusLabel(
+                  "Not checked · not used yet", symbol: "exclamationmark.circle.fill", tint: .orange
+                )
+                .font(.caption)
+                .help("Edit and save this word to start using it.")
               }
             }
             if !word.mishearings.isEmpty {
@@ -262,21 +271,24 @@ private struct VocabularyWordRow: View {
             }
           }
           Spacer()
-          Group {
+          HStack(spacing: 2) {
             Button(action: startEditing) {
-              Image(systemName: "pencil")
+              rowIcon("pencil")
             }
             .help("Edit")
             .accessibilityLabel("Edit \(word.term)")
             Button(role: .destructive) {
               perform { try vocabulary.delete(word) }
             } label: {
-              Image(systemName: "trash")
+              rowIcon("trash")
             }
             .help("Delete")
             .accessibilityLabel("Delete \(word.term)")
           }
+          .buttonStyle(.borderless)
           .foregroundStyle(.secondary)
+          // The icons sit in wider click targets; keep the last one near the row's edge.
+          .padding(.trailing, -5)
         }
         .frame(minHeight: 22)
         .contentShape(Rectangle())
@@ -288,7 +300,6 @@ private struct VocabularyWordRow: View {
         Text(errorMessage).font(.callout).foregroundStyle(.red)
       }
     }
-    .buttonStyle(.borderless)
     .onChange(of: editingWordID, initial: true) { _, id in
       if id == word.id {
         editedTerm = word.term
@@ -307,6 +318,12 @@ private struct VocabularyWordRow: View {
     editedTerm = word.term
     editedMishearings = word.mishearings.joined(separator: ", ")
     editingWordID = word.id
+  }
+
+  private func rowIcon(_ symbol: String) -> some View {
+    Image(systemName: symbol)
+      .frame(width: 24, height: 22)
+      .contentShape(Rectangle())
   }
 
   private func save() {
@@ -346,7 +363,7 @@ private struct VocabularyCandidateRow: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
       if !candidate.isSemanticallyReviewed {
-        Text("Possible name — needs confirmation")
+        Text("Possible word")
           .font(.caption)
           .foregroundStyle(.secondary)
       }

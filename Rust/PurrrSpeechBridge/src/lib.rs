@@ -1,3 +1,4 @@
+use koe_asr::error::AsrError;
 use koe_asr::{AsrConfig, AsrEvent, AsrProvider, DoubaoImeProvider, TranscriptAggregator};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_void, CStr, CString};
@@ -105,7 +106,7 @@ async fn run_session(
 
     let mut provider = DoubaoImeProvider::new();
     if let Err(error) = provider.connect(&config(&credential_path)).await {
-        callbacks.emit(session_id, EVENT_ERROR, &error.to_string());
+        callbacks.emit(session_id, EVENT_ERROR, &describe(&error));
         return;
     }
     callbacks.emit(session_id, EVENT_READY, "");
@@ -119,14 +120,14 @@ async fn run_session(
                 match command {
                     Some(Command::Audio(bytes)) => {
                         if let Err(error) = provider.send_audio(&bytes).await {
-                            callbacks.emit(session_id, EVENT_ERROR, &error.to_string());
+                            callbacks.emit(session_id, EVENT_ERROR, &describe(&error));
                             let _ = provider.close().await;
                             return;
                         }
                     }
                     Some(Command::Finish) | None => {
                         if let Err(error) = provider.finish_input().await {
-                            callbacks.emit(session_id, EVENT_ERROR, &error.to_string());
+                            callbacks.emit(session_id, EVENT_ERROR, &describe(&error));
                             let _ = provider.close().await;
                             return;
                         }
@@ -169,10 +170,12 @@ async fn run_session(
                     aggregator.update_final(&text);
                     return Ok(aggregator.best_text());
                 }
-                Ok(AsrEvent::Error(message)) => return Err(FinalizeError::Failed(message)),
+                Ok(AsrEvent::Error(message)) => {
+                    return Err(FinalizeError::Failed(describe_failure(&message)));
+                }
                 Ok(AsrEvent::Closed(_)) => return Ok(aggregator.best_text()),
                 Ok(AsrEvent::Connected) => {}
-                Err(error) => return Err(FinalizeError::Failed(error.to_string())),
+                Err(error) => return Err(FinalizeError::Failed(describe(&error))),
             }
         }
     })
@@ -194,12 +197,25 @@ async fn run_session(
         Err(_) => {
             let best = aggregator.best_text();
             if best.trim().is_empty() {
-                callbacks.emit(session_id, EVENT_ERROR, "ASR final result timed out");
+                callbacks.emit(session_id, EVENT_ERROR, &describe(&AsrError::Timeout));
             } else {
                 callbacks.emit(session_id, EVENT_FINAL, best.trim());
             }
         }
     }
+}
+
+// The first line is shown to the user; the app only logs what follows it.
+fn describe(error: &AsrError) -> String {
+    match error {
+        AsrError::Connection(_) => format!("Couldn’t reach speech recognition.\n{error}"),
+        AsrError::Timeout => format!("Speech recognition timed out.\n{error}"),
+        AsrError::Protocol(_) => describe_failure(&error.to_string()),
+    }
+}
+
+fn describe_failure(detail: &str) -> String {
+    format!("Speech recognition failed.\n{detail}")
 }
 
 enum FinalizeError {
@@ -229,22 +245,22 @@ fn handle_event(
             false
         }
         Ok(AsrEvent::Error(message)) => {
-            callbacks.emit(session_id, EVENT_ERROR, &message);
+            callbacks.emit(session_id, EVENT_ERROR, &describe_failure(&message));
             true
         }
         Ok(AsrEvent::Closed(reason)) => {
             callbacks.emit(
                 session_id,
                 EVENT_ERROR,
-                reason
-                    .as_deref()
-                    .unwrap_or("ASR connection closed unexpectedly"),
+                &describe(&AsrError::Connection(
+                    reason.unwrap_or_else(|| "closed unexpectedly".to_string()),
+                )),
             );
             true
         }
         Ok(AsrEvent::Connected) => false,
         Err(error) => {
-            callbacks.emit(session_id, EVENT_ERROR, &error.to_string());
+            callbacks.emit(session_id, EVENT_ERROR, &describe(&error));
             true
         }
     }

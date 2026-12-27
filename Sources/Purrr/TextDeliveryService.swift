@@ -8,16 +8,22 @@ enum DeliveryResult {
   case copiedBecauseAccessibilityUnavailable
   case copiedBecausePasteFailed
 
+  /// The strip's label, which has room for about eleven characters.
+  var title: String {
+    switch self {
+    case .pasted: "Inserted"
+    case .copiedBecauseFocusChanged, .copiedBecauseAccessibilityUnavailable: "Copied"
+    case .copiedBecausePasteFailed: "Paste failed"
+    }
+  }
+
   var message: String {
     switch self {
-    case .pasted:
-      "Inserted"
-    case .copiedBecauseFocusChanged:
-      "Focus changed — copied"
-    case .copiedBecauseAccessibilityUnavailable:
-      "Accessibility unavailable — copied"
-    case .copiedBecausePasteFailed:
-      "Paste failed — copied"
+    case .pasted: "Inserted"
+    case .copiedBecauseFocusChanged: "Focus changed. Press ⌘V to paste."
+    case .copiedBecauseAccessibilityUnavailable: "Accessibility is off. Press ⌘V to paste."
+    // The copy can fail along with the paste, so point to the text that is always there.
+    case .copiedBecausePasteFailed: "Couldn’t paste. Copy the text from History."
     }
   }
 }
@@ -159,15 +165,17 @@ final class TextDeliveryService {
   static let pasteEventTag: Int64 = 0x5075_7272  // "Purr"
 
   private var recovery: DestinationRecovery?
-  private let pasteboardSession = TransientPasteboardSession()
+  private let pasteboardSession: TransientPasteboardSession
   private let frontmostApplication: () -> NSRunningApplication?
 
   init(
     frontmostApplication: @escaping () -> NSRunningApplication? = {
       NSWorkspace.shared.frontmostApplication
-    }
+    },
+    pasteboard: NSPasteboard = .general
   ) {
     self.frontmostApplication = frontmostApplication
+    pasteboardSession = TransientPasteboardSession(pasteboard: pasteboard)
   }
 
   func captureDestination() -> CapturedDestination? {

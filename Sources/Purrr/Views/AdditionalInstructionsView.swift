@@ -67,14 +67,11 @@ struct AdditionalInstructionsView: View {
         .padding(.vertical, 2)
       }
 
-      Button {
+      Button("Add Instruction") {
         let instruction = AdditionalInstruction(name: "Custom instruction", prompt: "")
         instructions.append(instruction)
         editingID = instruction.id
-      } label: {
-        Label("Add Instruction", systemImage: "plus")
       }
-      .buttonStyle(.borderless)
     } header: {
       Text("Additional instructions")
     } footer: {

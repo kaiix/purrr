@@ -37,10 +37,9 @@ struct VocabularyNoticeView: View {
         .buttonStyle(StripTextButtonStyle())
         .foregroundStyle(.white)
         .padding(.leading, 18)
-        .padding(.trailing, 12)
+        .padding(.trailing, 10)
         .frame(width: VocabularyNoticeLayout.size.width, height: VocabularyNoticeLayout.size.height)
-        .background(Capsule().fill(Color(red: 0.035, green: 0.035, blue: 0.04)))
-        .overlay(Capsule().strokeBorder(.white.opacity(0.24), lineWidth: 0.75))
+        .background(CharcoalCapsule())
         .environment(\.colorScheme, .dark)
         .onHover { controller.setHovering($0) }
       }

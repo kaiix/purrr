@@ -60,6 +60,8 @@ struct VocabularyWord: Identifiable, Codable, Equatable {
 enum VocabularyError: LocalizedError {
   case invalidTerm
   case invalidMishearing
+  case tooManyMishearings
+  case mishearingIsSavedWord(String)
   case duplicateTerm
   case unreadableStorage
   case wordChanged
@@ -67,8 +69,10 @@ enum VocabularyError: LocalizedError {
   var errorDescription: String? {
     switch self {
     case .invalidTerm: "Use up to 60 characters on one line."
-    case .invalidMishearing:
-      "Use up to 8 “Heard as” entries (2–60 characters with a letter, not another saved word)."
+    case .invalidMishearing: "Each “Heard as” entry needs 2–60 characters and a letter."
+    case .tooManyMishearings:
+      "Use up to \(VocabularyStore.maximumMishearingsPerWord) “Heard as” entries."
+    case .mishearingIsSavedWord(let word): "“\(word)” is already a saved word."
     case .duplicateTerm: "Already in your vocabulary."
     case .unreadableStorage: "Couldn’t read the vocabulary file. Nothing was changed."
     case .wordChanged:
@@ -118,7 +122,7 @@ final class VocabularyStore: ObservableObject {
   private var canWrite = true
   private var activeReviews = 0
 
-  static let maximumMishearingsPerWord = 8
+  nonisolated static let maximumMishearingsPerWord = 8
   static let mishearingSeparators = CharacterSet(charactersIn: ",，、;；")
 
   private var eligibleWords: [VocabularyWord] {
@@ -403,10 +407,12 @@ final class VocabularyStore: ObservableObject {
       // Silently drop an entry matching the word's own spelling (e.g. when renaming a word to
       // one of its previous mishearings).
       guard key != termKey else { continue }
-      guard !otherTerms.contains(key) else { throw VocabularyError.invalidMishearing }
+      guard !otherTerms.contains(key) else {
+        throw VocabularyError.mishearingIsSavedWord(cleaned)
+      }
       guard seen.insert(key).inserted else { continue }
       guard result.count < Self.maximumMishearingsPerWord else {
-        throw VocabularyError.invalidMishearing
+        throw VocabularyError.tooManyMishearings
       }
       result.append(cleaned)
     }
@@ -494,7 +500,7 @@ final class VocabularyStore: ObservableObject {
       storageError = nil
       publish()
     } catch {
-      storageError = "Vocabulary could not be saved: \(error.localizedDescription)"
+      storageError = "Couldn’t save vocabulary. \(error.localizedDescription)"
       throw error
     }
   }
