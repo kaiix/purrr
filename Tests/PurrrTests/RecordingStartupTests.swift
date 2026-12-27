@@ -6,8 +6,10 @@ import XCTest
 final class RecordingStartupTests: XCTestCase {
   private let input = PendingInput()
   private let speech = TestSpeechEngine()
+  private var notices: [String] = []
 
   private func makeModel(
+    lastUsedMicrophoneID: String? = nil,
     tailDrainSleep: @escaping @Sendable (TimeInterval) async throws -> Void = {
       try await Task.sleep(for: .seconds($0))
     }
@@ -19,12 +21,15 @@ final class RecordingStartupTests: XCTestCase {
       defaults.removePersistentDomain(forName: name)
       try? FileManager.default.removeItem(at: root)
     }
+    let settings = AppSettings(defaults: defaults, apiKey: "")
+    settings.lastUsedMicrophoneID = lastUsedMicrophoneID
     return AppModel(
-      settings: AppSettings(defaults: defaults, apiKey: ""),
+      settings: settings,
       history: HistoryStore(storageURL: root),
       vocabularyStore: VocabularyStore(storageURL: root),
       delivery: TextDeliveryService(frontmostApplication: { nil }), audioRecorder: input,
-      speechEngine: speech, tailDrainSleep: tailDrainSleep)
+      speechEngine: speech, tailDrainSleep: tailDrainSleep,
+      showMicrophoneNotice: { [weak self] in self?.notices.append($0) })
   }
 
   func testCancelAndImmediatelyRestartKeepsLateStartupOutOfTheNewSession() async throws {
@@ -160,6 +165,27 @@ final class RecordingStartupTests: XCTestCase {
     // The message must not block the next attempt.
     model.toggle(.dictate)
     XCTAssertEqual(model.phase, .starting)
+  }
+
+  func testSwitchedMicrophoneIsNamedOnceItDeliversSound() async throws {
+    let model = try makeModel(lastUsedMicrophoneID: "airpods")
+    // Finished before the microphone woke up, so nothing was announced yet.
+    model.toggle(.dictate)
+    try XCTUnwrap(input.requests.last).succeed()
+    model.cancel()
+    XCTAssertEqual(notices, [])
+    XCTAssertEqual(model.settings.lastUsedMicrophoneID, "airpods")
+
+    model.toggle(.dictate)
+    let request = try XCTUnwrap(input.requests.last)
+    request.succeed()
+    await drainInputEvents()
+    XCTAssertEqual(notices, [])
+    input.onLevel?(request.id, 0.5)
+    input.onLevel?(request.id, 0.5)
+    await drainInputEvents()
+    XCTAssertEqual(notices, ["Using Built-in"])
+    XCTAssertEqual(model.settings.lastUsedMicrophoneID, "built-in")
   }
 
   func testHighLatencyMicrophoneDrainsInFlightAudioBeforeFinishingSpeech() async throws {

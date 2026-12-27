@@ -55,8 +55,10 @@ final class AppModel: ObservableObject {
   private let delivery: TextDeliveryService
   private let submittedTextObserver = SubmittedTextObserver()
   private let windows = AppWindowCoordinator()
-  private let microphoneNotice = MicrophoneNoticeController()
-  private var microphoneFallback = MicrophoneFallback()
+  private let showMicrophoneNotice: @MainActor (String) -> Void
+  private var microphoneAnnouncer: MicrophoneAnnouncer
+  // Set until the first sound arrives, so the notice never names a microphone that is still waking.
+  private var unannouncedMicrophone: (chosen: Microphone?, used: Microphone)?
   private var destination: CapturedDestination?
   private var destinationRecoveryTask: Task<Void, Never>?
   private var activeTargetLanguage: TranslationLanguage?
@@ -94,7 +96,8 @@ final class AppModel: ObservableObject {
     textProcessor: any TextProcessor = OpenAICompatibleTextProcessor(),
     tailDrainSleep: @escaping @Sendable (TimeInterval) async throws -> Void = {
       try await Task.sleep(for: .seconds($0))
-    }
+    },
+    showMicrophoneNotice: (@MainActor (String) -> Void)? = nil
   ) {
     self.settings = settings
     self.history = history
@@ -104,6 +107,9 @@ final class AppModel: ObservableObject {
     self.speechEngine = speechEngine
     self.textProcessor = textProcessor
     self.tailDrainSleep = tailDrainSleep
+    let microphoneNotice = MicrophoneNoticeController()
+    self.showMicrophoneNotice = showMicrophoneNotice ?? { microphoneNotice.show($0) }
+    self.microphoneAnnouncer = MicrophoneAnnouncer(lastUsedID: settings.lastUsedMicrophoneID)
 
     vocabularyNotices.onEdit = { [weak self] id in
       self?.editVocabularyWord(id: id)
@@ -170,13 +176,14 @@ final class AppModel: ObservableObject {
       DispatchQueue.main.async {
         guard let self, self.currentSessionID == id, self.phase == .recording else { return }
         self.audioLevel.send(level)
+        self.announceMicrophoneIfNeeded()
       }
     }
     NotificationCenter.default.publisher(for: AVCaptureDevice.wasConnectedNotification)
       .compactMap { ($0.object as? AVCaptureDevice)?.uniqueID }
       .receive(on: DispatchQueue.main)
       .sink { [weak self] id in
-        self?.microphoneFallback.microphoneConnected(id: id)
+        self?.microphoneAnnouncer.microphoneConnected(id: id)
       }
       .store(in: &cancellables)
     audioRecorder.onInterruption = { [weak self] id in
@@ -646,6 +653,7 @@ final class AppModel: ObservableObject {
           "Recording ready (ms): audio=\((readyAt - speechStartedAt) * 1_000, format: .fixed(precision: 1)) total=\((readyAt - triggeredAt) * 1_000, format: .fixed(precision: 1))"
         )
         self.activeTailDrain = prepared.tailDrain
+        self.unannouncedMicrophone = (chosen, prepared.microphone)
         self.audioRecorder.startStreaming(sessionID: sessionID)
         self.phase = .recording
         self.sessionStartedAt = Date()
@@ -654,11 +662,6 @@ final class AppModel: ObservableObject {
           return
         }
         self.startClock()
-        if let message = self.microphoneFallback.message(
-          chosen: chosen, used: prepared.microphone)
-        {
-          self.microphoneNotice.show(message)
-        }
       case .failure(let error):
         self.abortStartup(failure: error.localizedDescription)
       }
@@ -673,6 +676,14 @@ final class AppModel: ObservableObject {
     Self.startupLogger.info(
       "Recording startup (ms): dispatch=\((beganAt - triggeredAt) * 1_000, format: .fixed(precision: 1)) capture=\((capturedAt - beganAt) * 1_000, format: .fixed(precision: 1)) permission=\((permittedAt - capturedAt) * 1_000, format: .fixed(precision: 1)) speechSetup=\((speechStartedAt - permittedAt) * 1_000, format: .fixed(precision: 1)) ui=\((panelPreparedAt - speechStartedAt) * 1_000, format: .fixed(precision: 1)) present=\((presentedAt - panelPreparedAt) * 1_000, format: .fixed(precision: 1)) total=\((presentedAt - triggeredAt) * 1_000, format: .fixed(precision: 1))"
     )
+  }
+
+  private func announceMicrophoneIfNeeded() {
+    guard let (chosen, used) = unannouncedMicrophone else { return }
+    unannouncedMicrophone = nil
+    let message = microphoneAnnouncer.message(chosen: chosen, used: used)
+    settings.lastUsedMicrophoneID = used.id
+    if let message { showMicrophoneNotice(message) }
   }
 
   private func abortStartup(failure: String? = nil) {
@@ -1004,6 +1015,7 @@ final class AppModel: ObservableObject {
     tailDrainTask?.cancel()
     tailDrainTask = nil
     activeTailDrain = 0
+    unannouncedMicrophone = nil
     phase = .idle
     activeMode = nil
     activeTargetLanguage = nil

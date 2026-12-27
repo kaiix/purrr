@@ -129,7 +129,11 @@ The maximum duration of one recording is nine minutes. At eight minutes, the tra
 
 Settings offers one microphone choice for both modes: System Default, which is the initial value and follows changes to the macOS setting, or a specific connected input device. Choosing a device must not change the macOS setting.
 
-If the chosen device is disconnected, Purrr must record from the system default, say so in Settings, and return to the chosen device once it is connected again. The first recording that falls back must also briefly name the microphone in use above the transcription bar. Later ones stay quiet until the chosen device has been back. If the microphone in use disappears during a recording, Purrr must finish with the audio captured so far.
+If the chosen device is disconnected, Purrr must record from the system default, say so in Settings, and return to the chosen device once it is connected again. The first recording that falls back must also briefly name the microphone in use above the transcription bar. Later ones stay quiet until the chosen device has been back.
+
+The same notice appears whenever a recording uses a different microphone from the previous one, such as after AirPods connect and become the system default, including when Purrr restarted in between. It appears when the first sound arrives, not while a Bluetooth microphone is still waking.
+
+If the microphone in use disappears during a recording, Purrr must finish with the audio captured so far.
 
 ## 8. Minimal Architecture
 

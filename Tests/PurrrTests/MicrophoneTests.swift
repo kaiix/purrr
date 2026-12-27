@@ -81,25 +81,36 @@ final class MicrophoneTests: XCTestCase {
     XCTAssertEqual(Microphone.device(for: missing)?.uniqueID, Microphone.systemDefault?.id)
   }
 
-  func testFallbackIsAnnouncedOnceUntilTheChosenMicrophoneReturns() {
+  func testMissingChoiceIsAnnouncedOnceUntilItReturns() {
     let usb = Microphone(id: "usb-1", name: "USB Mic")
     let builtIn = Microphone(id: "built-in", name: "MacBook Mic")
-    var fallback = MicrophoneFallback()
-    XCTAssertNil(fallback.message(chosen: nil, used: builtIn))
-    XCTAssertNil(fallback.message(chosen: usb, used: usb))
-
-    XCTAssertEqual(fallback.message(chosen: usb, used: builtIn), "Using MacBook Mic")
-    XCTAssertNil(fallback.message(chosen: usb, used: builtIn))
+    var announcer = MicrophoneAnnouncer()
+    XCTAssertEqual(announcer.message(chosen: usb, used: builtIn), "Using MacBook Mic")
+    XCTAssertNil(announcer.message(chosen: usb, used: builtIn))
 
     // Back and gone again, without a recording in between.
-    fallback.microphoneConnected(id: "another")
-    XCTAssertNil(fallback.message(chosen: usb, used: builtIn))
-    fallback.microphoneConnected(id: usb.id)
-    XCTAssertEqual(fallback.message(chosen: usb, used: builtIn), "Using MacBook Mic")
+    announcer.microphoneConnected(id: "another")
+    XCTAssertNil(announcer.message(chosen: usb, used: builtIn))
+    announcer.microphoneConnected(id: usb.id)
+    XCTAssertEqual(announcer.message(chosen: usb, used: builtIn), "Using MacBook Mic")
 
     // Back for a recording, then gone again.
-    XCTAssertNil(fallback.message(chosen: usb, used: usb))
-    XCTAssertEqual(fallback.message(chosen: usb, used: builtIn), "Using MacBook Mic")
+    XCTAssertEqual(announcer.message(chosen: usb, used: usb), "Using USB Mic")
+    XCTAssertNil(announcer.message(chosen: usb, used: usb))
+    XCTAssertEqual(announcer.message(chosen: usb, used: builtIn), "Using MacBook Mic")
+  }
+
+  func testSystemDefaultSwitchIsAnnouncedOnceIncludingAcrossRestarts() {
+    let airPods = Microphone(id: "airpods", name: "AirPods")
+    let builtIn = Microphone(id: "built-in", name: "MacBook Mic")
+    var announcer = MicrophoneAnnouncer()
+    XCTAssertNil(announcer.message(chosen: nil, used: builtIn), "Nothing to compare with yet.")
+    XCTAssertEqual(announcer.message(chosen: nil, used: airPods), "Using AirPods")
+    XCTAssertNil(announcer.message(chosen: nil, used: airPods))
+
+    announcer = MicrophoneAnnouncer(lastUsedID: announcer.lastUsedID)
+    XCTAssertNil(announcer.message(chosen: nil, used: airPods))
+    XCTAssertEqual(announcer.message(chosen: nil, used: builtIn), "Using MacBook Mic")
   }
 
   func testMeterStartsOnFirstSamplesAndRunsIndependentlyOfSpeechChunks() {

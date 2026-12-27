@@ -14,6 +14,7 @@ final class AppSettings: ObservableObject {
     static let translatePrompt = "llmTranslatePrompt"
     static let targetLanguage = "targetLanguage"
     static let microphone = "microphone"
+    static let lastUsedMicrophoneID = "lastUsedMicrophoneID"
     static let dictateBindings = "dictateBindings"
     static let translateBindings = "translateBindings"
     // Each mode had exactly one shortcut before it had a list of bindings.
@@ -112,6 +113,12 @@ final class AppSettings: ObservableObject {
 
   @Published var translateBindings: [KeyBinding] {
     didSet { save(translateBindings, key: Key.translateBindings) }
+  }
+
+  /// Not a preference. Lets a switch be noticed even when Purrr restarted in between.
+  var lastUsedMicrophoneID: String? {
+    get { defaults.string(forKey: Key.lastUsedMicrophoneID) }
+    set { defaults.set(newValue, forKey: Key.lastUsedMicrophoneID) }
   }
 
   init(defaults: UserDefaults = .standard, apiKey: String? = nil) {

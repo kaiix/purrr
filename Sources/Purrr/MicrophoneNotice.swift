@@ -1,23 +1,27 @@
 import AppKit
 import SwiftUI
 
-/// Decides when to say that another microphone stands in for the chosen one: on the first
-/// recording after it goes missing, and not again until it has been back.
-struct MicrophoneFallback {
-  private var announcedID: String?
+/// Decides when to name the microphone in use: when it differs from the previous recording's, and
+/// on the first recording after the chosen one goes missing.
+struct MicrophoneAnnouncer {
+  private(set) var lastUsedID: String?
+  private var missingID: String?
 
-  mutating func message(chosen: Microphone?, used: Microphone?) -> String? {
-    guard let chosen, let used, chosen.id != used.id else {
-      announcedID = nil
-      return nil
-    }
-    guard announcedID != chosen.id else { return nil }
-    announcedID = chosen.id
-    return "Using \(used.name)"
+  init(lastUsedID: String? = nil) {
+    self.lastUsedID = lastUsedID
+  }
+
+  mutating func message(chosen: Microphone?, used: Microphone) -> String? {
+    let switched = lastUsedID != nil && lastUsedID != used.id
+    let newMissingID = chosen?.id == used.id ? nil : chosen?.id
+    let newlyMissing = newMissingID != nil && newMissingID != missingID
+    lastUsedID = used.id
+    missingID = newMissingID
+    return switched || newlyMissing ? "Using \(used.name)" : nil
   }
 
   mutating func microphoneConnected(id: String) {
-    if id == announcedID { announcedID = nil }
+    if id == missingID { missingID = nil }
   }
 }
 
