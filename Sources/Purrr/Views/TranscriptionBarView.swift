@@ -63,7 +63,7 @@ struct TranscriptionBarView: View {
     HStack(spacing: 8) {
       StripActionButton(
         symbol: "xmark",
-        help: "Cancel recording",
+        help: "Cancel recording (Esc)",
         appearance: .cancel
       ) {
         model.cancelRecording()

@@ -71,8 +71,8 @@ struct SettingsView: View {
     let preferred: CGFloat =
       switch model.settingsTab {
       case .general: 592
-      case .llm: 500
-      case .prompts: 708
+      case .llm: 464
+      case .prompts: 676
       case .vocabulary: 590
       }
     return min(preferred, (NSScreen.main?.visibleFrame.height ?? 900) - 64)
@@ -107,9 +107,8 @@ struct SettingsView: View {
       } header: {
         Text("Shortcuts")
       } footer: {
-        HStack(alignment: .firstTextBaseline) {
-          Text("Press to start and finish, or hold to speak. Esc cancels.")
-            .settingsFooter()
+        HStack {
+          Spacer()
           Button("Restore Defaults") {
             shortcutError = nil
             settings.restoreDefaultBindings()
@@ -210,21 +209,14 @@ struct SettingsView: View {
   private var languageModel: some View {
     Form {
       Section {
-        Toggle(isOn: $settings.llmEnabled) {
-          Text("Polish and translate with an LLM")
-          switch llmState {
-          case .off: Text("Dictate inserts the raw transcript. Translate is off.")
-          case .ready: Text("Dictate is polished and Translate is available.")
-          case .needsSetup: EmptyView()
-          }
-        }
+        Toggle("Polish and translate with an LLM", isOn: $settings.llmEnabled)
         if llmState == .needsSetup {
           StatusLabel("Finish setup below.", symbol: "exclamationmark.circle.fill", tint: .orange)
             .font(.callout)
         }
       }
 
-      Section {
+      Section("OpenAI-compatible API") {
         VStack(alignment: .leading, spacing: 6) {
           Text("Base URL")
             .font(.subheadline.weight(.medium))
@@ -277,15 +269,12 @@ struct SettingsView: View {
           }
         }
 
-        Picker(selection: $settings.reasoningEffort) {
+        Picker("Reasoning effort", selection: $settings.reasoningEffort) {
           Text(ReasoningEffort.default.title).tag(ReasoningEffort.default)
           Divider()
           ForEach(ReasoningEffort.allCases.filter { $0 != .default }) { effort in
             Text(effort.title).tag(effort)
           }
-        } label: {
-          Text("Reasoning effort")
-          Text("Higher effort is slower. Default lets the provider decide.")
         }
 
         HStack {
@@ -297,11 +286,6 @@ struct SettingsView: View {
           }
           .disabled(!settings.isLLMConfigured || model.connectionTestStatus == .testing)
         }
-      } header: {
-        Text("OpenAI-compatible API")
-      } footer: {
-        Text("Text goes to this API only while the LLM is on.")
-          .settingsFooter()
       }
     }
     .formStyle(.grouped)
@@ -328,7 +312,7 @@ struct SettingsView: View {
     return settings.isLLMConfigured ? .ready : .needsSetup
   }
 
-  // One status line: the connection test once it has run, otherwise the model list.
+  // One status line: the connection test once it has run, otherwise trouble listing models.
   @ViewBuilder
   private var apiStatus: some View {
     switch (model.connectionTestStatus, model.modelListStatus) {
@@ -340,32 +324,19 @@ struct SettingsView: View {
       StatusLabel(message, symbol: "xmark.circle.fill", tint: .red)
         .lineLimit(3)
     case (.idle, .failed(let message)):
-      VStack(alignment: .leading, spacing: 2) {
-        StatusLabel(message, symbol: "exclamationmark.circle.fill", tint: .orange)
-          .lineLimit(3)
-        Text("You can still type the model name.")
-          .font(.caption)
-          .foregroundStyle(.secondary)
-      }
+      StatusLabel(message, symbol: "exclamationmark.circle.fill", tint: .orange)
+        .lineLimit(3)
     case (.idle, .unavailable):
-      Text("This API doesn’t list models. Type a model name.")
+      Text("This API doesn’t list models.")
         .foregroundStyle(.secondary)
-    case (.idle, .idle):
-      Text(
-        settings.hasLLMCredentials
-          ? "Type a model name, or load the list."
-          : "Add a base URL and API key to load models."
-      )
-      .foregroundStyle(.secondary)
     case (.idle, .loading):
       HStack(spacing: 6) {
         ProgressView().controlSize(.small)
         Text("Loading models…")
           .foregroundStyle(.secondary)
       }
-    case (.idle, .loaded):
-      Text("^[\(model.availableLLMModels.count) model](inflect: true)")
-        .foregroundStyle(.secondary)
+    case (.idle, .idle), (.idle, .loaded):
+      EmptyView()
     }
   }
 

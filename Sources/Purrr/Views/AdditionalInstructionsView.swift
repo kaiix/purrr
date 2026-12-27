@@ -11,8 +11,8 @@ struct AdditionalInstructionsView: View {
           HStack {
             VStack(alignment: .leading, spacing: 3) {
               Text(instruction.title)
-              if let note = note(for: instruction) {
-                Text(note).font(.caption).foregroundStyle(.secondary)
+              if instruction.defaultPrompt != nil && instruction.isModified {
+                Text("Modified").font(.caption).foregroundStyle(.secondary)
               }
             }
             Spacer(minLength: 12)
@@ -47,9 +47,6 @@ struct AdditionalInstructionsView: View {
               }
               .accessibilityLabel("\(instruction.title) instructions")
             HStack {
-              Text("Saved as you type.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
               Spacer()
               if let original = instruction.defaultPrompt {
                 Button("Restore Default") { instruction.prompt = original }
@@ -74,14 +71,6 @@ struct AdditionalInstructionsView: View {
       }
     } header: {
       Text("Additional instructions")
-    } footer: {
-      Text("Added after the prompt, top to bottom. Dictate and Translate keep separate lists.")
-        .settingsFooter()
     }
-  }
-
-  private func note(for instruction: AdditionalInstruction) -> String? {
-    if instruction.defaultPrompt == nil { return "Custom" }
-    return instruction.isModified ? "Modified" : nil
   }
 }

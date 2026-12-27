@@ -44,18 +44,13 @@ struct VocabularyView: View {
           ) {
             Text("Use vocabulary")
             if !vocabulary.collectsEdits || llmAvailable {
-              Text(
-                vocabulary.collectsEdits
-                  ? "Fixes names and terms, and learns them from your edits. Words and edits go to your LLM."
-                  : "Nothing is learned or corrected. Saved words are kept."
-              )
+              Text("Learns names and terms from your edits. Words and edits go to your LLM.")
             }
           }
           if vocabulary.collectsEdits && !llmAvailable {
             StatusLabel(
               llmState == .off
-                ? "The LLM is off. Words are saved but not used."
-                : "The LLM isn’t set up. Words are saved but not used.",
+                ? "Not used while the LLM is off." : "Not used until the LLM is set up.",
               symbol: "exclamationmark.circle.fill", tint: .orange
             )
             .font(.callout)
@@ -134,9 +129,6 @@ struct VocabularyView: View {
       }
     } header: {
       pagePicker
-    } footer: {
-      Text("Words stay until you delete them. They aren’t synced to Doubao IME.")
-        .settingsFooter()
     }
   }
 
@@ -147,12 +139,7 @@ struct VocabularyView: View {
     if showsCheck {
       Section {
         HStack(spacing: 8) {
-          VStack(alignment: .leading, spacing: 3) {
-            Text("^[\(unchecked) older edit](inflect: true) not checked")
-            Text("Sends short before/after snippets to your LLM.")
-              .font(.caption)
-              .foregroundStyle(.secondary)
-          }
+          Text("^[\(unchecked) older edit](inflect: true) not checked")
           Spacer()
           if vocabulary.isReviewing {
             ProgressView().controlSize(.small)
@@ -167,12 +154,8 @@ struct VocabularyView: View {
 
     Section {
       if vocabulary.candidates.isEmpty {
-        Text(
-          vocabulary.collectsEdits
-            ? "No suggestions. When an edit might be a name, it waits here for you to confirm, for up to 24 hours."
-            : "Vocabulary is off."
-        )
-        .foregroundStyle(.secondary)
+        Text("No suggestions")
+          .foregroundStyle(.secondary)
       } else {
         ForEach(vocabulary.candidates) { candidate in
           VocabularyCandidateRow(
@@ -186,7 +169,7 @@ struct VocabularyView: View {
       if !showsCheck { pagePicker }
     } footer: {
       if !vocabulary.candidates.isEmpty {
-        Text("Suggestions need your confirmation and expire with their history after 24 hours.")
+        Text("Suggestions expire after 24 hours.")
           .settingsFooter()
       }
     }
@@ -257,7 +240,7 @@ private struct VocabularyWordRow: View {
               Text(word.term)
               if isUnchecked {
                 StatusLabel(
-                  "Not checked · not used yet", symbol: "exclamationmark.circle.fill", tint: .orange
+                  "Not used yet", symbol: "exclamationmark.circle.fill", tint: .orange
                 )
                 .font(.caption)
                 .help("Edit and save this word to start using it.")
@@ -362,11 +345,6 @@ private struct VocabularyCandidateRow: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
-      if !candidate.isSemanticallyReviewed {
-        Text("Possible word")
-          .font(.caption)
-          .foregroundStyle(.secondary)
-      }
       HStack(spacing: 8) {
         TextField("Word", text: $term)
           .labelsHidden()

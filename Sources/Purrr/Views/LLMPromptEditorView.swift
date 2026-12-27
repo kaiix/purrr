@@ -24,8 +24,8 @@ struct LLMPromptEditorView: View {
           HStack {
             StatusLabel(
               llmState == .off
-                ? "The LLM is off. Prompts are saved but not used."
-                : "The LLM isn’t set up. Prompts are saved but not used.",
+                ? "Prompts aren’t used while the LLM is off."
+                : "Prompts aren’t used until the LLM is set up.",
               symbol: "exclamationmark.circle.fill", tint: .orange
             )
             Spacer()
@@ -59,7 +59,11 @@ struct LLMPromptEditorView: View {
         }
       } footer: {
         HStack(alignment: .firstTextBaseline) {
-          Text(promptHelp).settingsFooter()
+          if let emptyPromptNote {
+            Text(emptyPromptNote).settingsFooter()
+          } else {
+            Spacer()
+          }
           Button("Restore Default") { activePrompt.wrappedValue = defaultPrompt }
             .disabled(activePrompt.wrappedValue == defaultPrompt)
         }
@@ -78,38 +82,34 @@ struct LLMPromptEditorView: View {
 
       // The whole request, so it sits apart from the parts that make it up.
       Section {
-        detailRow(
-          "Full prompt",
-          detail: "The prompt, instructions and vocabulary together, for a sample sentence.",
-          action: "View Prompt"
-        ) {
-          showsPreview = true
-        }
+        detailRow("Full prompt", action: "View Prompt") { showsPreview = true }
       }
     }
     .formStyle(.grouped)
     .background(FormScrollIndicators())
     .sheet(isPresented: $showsRules) {
       PromptDetailsView(
-        mode: mode, prompt: currentPreview, rulesOnly: true, llmAvailable: llmAvailable,
+        mode: mode, prompt: currentPreview, rulesOnly: true,
         includeMishearingRules: !vocabulary.processingMishearings.isEmpty)
     }
     .sheet(isPresented: $showsPreview) {
       PromptDetailsView(
-        mode: mode, prompt: currentPreview, rulesOnly: false, llmAvailable: llmAvailable,
+        mode: mode, prompt: currentPreview, rulesOnly: false,
         includeMishearingRules: !vocabulary.processingMishearings.isEmpty)
     }
   }
 
   private func detailRow(
-    _ title: String, detail: String, action: String, perform: @escaping () -> Void
+    _ title: String, detail: String? = nil, action: String, perform: @escaping () -> Void
   ) -> some View {
     HStack {
       VStack(alignment: .leading, spacing: 3) {
         Text(title)
-        Text(detail)
-          .font(.caption)
-          .foregroundStyle(.secondary)
+        if let detail {
+          Text(detail)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
       }
       Spacer()
       Button(action, action: perform)
@@ -124,27 +124,19 @@ struct LLMPromptEditorView: View {
     mode == .dictate ? AppSettings.defaultDictatePrompt : AppSettings.defaultTranslatePrompt
   }
 
-  private var promptHelp: String {
-    if mode == .translate {
-      if translatePrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-        return
-          "Empty: translate into the selected language and apply enabled additional instructions."
-      }
-      return "{{target_language}} becomes \(targetLanguage.title), set in General."
-    }
-    if dictatePrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-      return
-        "Empty: apply only enabled additional instructions and vocabulary corrections. With neither, return the raw transcript."
-    }
-    return "Spoken questions and commands are polished, not answered."
+  // Clearing the prompt changes what Purrr does, so that case alone is explained.
+  private var emptyPromptNote: String? {
+    guard activePrompt.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    else { return nil }
+    return mode == .dictate
+      ? "Empty: only the instructions and vocabulary below are used."
+      : "Empty: still translates, using the instructions and vocabulary below."
   }
 
   private var vocabularyStatus: String {
-    if !vocabulary.collectsEdits { return "Off. No words or rules are sent." }
+    if !vocabulary.collectsEdits { return "Off" }
     let count = vocabulary.processingTerms.count
-    return count == 0
-      ? "No saved words yet. Rules are added once there are some."
-      : "\(count) \(count == 1 ? "saved word" : "saved words"), with rules for using their spellings."
+    return count == 0 ? "No saved words" : "\(count) \(count == 1 ? "saved word" : "saved words")"
   }
 
   private var preview: TextProcessingPrompt? {
@@ -164,7 +156,6 @@ private struct PromptDetailsView: View {
   let mode: SessionMode
   let prompt: TextProcessingPrompt?
   let rulesOnly: Bool
-  let llmAvailable: Bool
   let includeMishearingRules: Bool
   @Environment(\.dismiss) private var dismiss
 
@@ -172,19 +163,10 @@ private struct PromptDetailsView: View {
     VStack(alignment: .leading, spacing: 14) {
       Text(rulesOnly ? "Vocabulary Rules" : "Full \(mode.title) Prompt")
         .font(.title2.weight(.semibold))
-      Text(
-        rulesOnly
-          ? "Built-in rules, added when vocabulary is on and there are saved words."
-          : "A sample sentence with your current prompt, enabled instructions and saved words. Nothing is sent, and credentials are not shown."
-      )
-      .font(.callout)
-      .foregroundStyle(.secondary)
-      if !rulesOnly && !llmAvailable {
-        Label(
-          "The LLM is off or not configured. No live request will be sent.",
-          systemImage: "info.circle"
-        )
-        .font(.callout)
+      if !rulesOnly {
+        Text("Shown with a sample sentence.")
+          .font(.callout)
+          .foregroundStyle(.secondary)
       }
       ScrollView {
         VStack(alignment: .leading, spacing: 18) {

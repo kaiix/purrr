@@ -37,7 +37,7 @@ struct HistoryView: View {
         history.deleteAll()
       }
     } message: {
-      Text("Recordings and text can’t be recovered. Saved words are kept.")
+      Text("Recordings and text can’t be recovered.")
     }
   }
 
