@@ -142,6 +142,26 @@ final class RecordingStartupTests: XCTestCase {
     XCTAssertTrue(model.history.entries.isEmpty)
   }
 
+  func testEmptyTranscriptSaysNoSpeechAndKeepsTheAudio() async throws {
+    let model = try makeModel()
+    model.toggle(.dictate)
+    let request = try XCTUnwrap(input.requests.first)
+    request.succeed()
+    model.toggle(.dictate)
+
+    speech.onEvent?(request.id, .final(" "))
+    await drainInputEvents()
+    XCTAssertEqual(model.phase, .failed("No speech detected."))
+    XCTAssertEqual(model.failureTitle, "No speech")
+    let entry = try XCTUnwrap(model.history.entries.first)
+    XCTAssertEqual(entry.status, .dismissed)
+    XCTAssertEqual(model.history.pcmAudio(for: entry), input.pcm)
+
+    // The message must not block the next attempt.
+    model.toggle(.dictate)
+    XCTAssertEqual(model.phase, .starting)
+  }
+
   func testHighLatencyMicrophoneDrainsInFlightAudioBeforeFinishingSpeech() async throws {
     let gate = DrainGate()
     let model = try makeModel(tailDrainSleep: { duration in

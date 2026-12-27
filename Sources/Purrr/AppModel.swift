@@ -311,10 +311,22 @@ final class AppModel: ObservableObject {
     startSession(mode, isHold: false, triggeredAt: triggeredAt)
   }
 
+  private var canStartSession: Bool {
+    guard !isRequestingPermission else { return false }
+    if case .failed = phase { return true }
+    return phase == .idle
+  }
+
   private func startSession(_ mode: SessionMode, isHold: Bool, triggeredAt: TimeInterval) {
     // If setup fails, a speculative hold must never reach History or the speech service.
     defer { discardHeldAudio() }
-    guard phase == .idle, !isRequestingPermission else { return }
+    guard canStartSession else { return }
+    if phase != .idle {
+      // A new attempt replaces the last failure, along with its scheduled dismissal.
+      currentSessionID &+= 1
+      resetSession()
+      panelController?.hide()
+    }
     let beganAt = ProcessInfo.processInfo.systemUptime
     if settings.llmEnabled && !settings.isLLMConfigured {
       showTransientFailure("Finish LLM setup first.", title: "Set up LLM", action: .llm)
@@ -357,7 +369,7 @@ final class AppModel: ObservableObject {
     case .none:
       break
     case .prepare:
-      guard phase == .idle, !isRequestingPermission, audioRecorder.hasPermission else { return }
+      guard canStartSession, audioRecorder.hasPermission else { return }
       isHoldingAudio = true
       audioRecorder.startHoldingAudio(using: settings.microphone)
     case .discard:
@@ -894,7 +906,7 @@ final class AppModel: ObservableObject {
         failureMessage: "No speech detected."
       )
       resetSession()
-      panelController?.hide()
+      showTransientFailure("No speech detected.", title: "No speech")
     }
   }
 
