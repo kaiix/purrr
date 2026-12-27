@@ -15,6 +15,8 @@ enum ModelListStatus: Equatable {
   case idle
   case loading
   case loaded
+  /// Normal for many OpenAI-compatible APIs: the model name has to be typed.
+  case unavailable
   case failed(String)
 }
 
@@ -574,7 +576,7 @@ final class AppModel: ObservableObject {
         let models = try await textProcessor.listModels(baseURL: baseURL, apiKey: apiKey)
         guard !models.isEmpty else {
           availableLLMModels = []
-          modelListStatus = .failed("No models found.")
+          modelListStatus = .unavailable
           return
         }
         availableLLMModels = models
@@ -582,6 +584,9 @@ final class AppModel: ObservableObject {
           settings.model = models[0]
         }
         modelListStatus = .loaded
+      } catch TextProcessorError.modelListUnavailable {
+        availableLLMModels = []
+        modelListStatus = .unavailable
       } catch {
         availableLLMModels = []
         modelListStatus = .failed("Couldn’t load models. \(error.localizedDescription)")

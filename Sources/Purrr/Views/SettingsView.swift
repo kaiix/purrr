@@ -11,6 +11,7 @@ struct SettingsView: View {
   @State private var accessibilityGranted = false
   @State private var microphones: [Microphone] = []
   @State private var systemDefaultMicrophone: Microphone?
+  @FocusState private var modelFieldFocused: Bool
 
   var body: some View {
     VStack(spacing: 0) {
@@ -249,50 +250,30 @@ struct SettingsView: View {
           Text("Model")
             .font(.subheadline.weight(.medium))
           HStack(spacing: 8) {
-            TextField(
-              text: $settings.model,
-              prompt: Text("Type or choose a model name")
-            ) {
-              EmptyView()
-            }
-            .labelsHidden()
-            .textFieldStyle(.roundedBorder)
-            .autocorrectionDisabled()
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            if !model.availableLLMModels.isEmpty {
-              Menu {
-                Picker("Loaded models", selection: $settings.model) {
-                  ForEach(model.availableLLMModels, id: \.self) { modelID in
-                    Text(modelID).tag(modelID)
-                  }
-                }
-                .pickerStyle(.inline)
+            if model.availableLLMModels.isEmpty {
+              TextField("Model", text: $settings.model, prompt: Text("Type a model name"))
                 .labelsHidden()
-              } label: {
-                Image(systemName: "chevron.up.chevron.down")
-              }
-              .menuStyle(.borderlessButton)
-              .menuIndicator(.hidden)
-              .fixedSize()
-              .help("Choose a loaded model")
-              .accessibilityLabel("Choose a loaded model")
-            }
-
-            Group {
-              if model.availableLLMModels.isEmpty {
+                .textFieldStyle(.roundedBorder)
+                .autocorrectionDisabled()
+                .focused($modelFieldFocused)
+              // Nothing to load from an API that has no list, until its URL or key changes.
+              if model.modelListStatus != .unavailable {
                 Button("Load Models") { model.refreshLLMModels() }
-              } else {
-                Button {
-                  model.refreshLLMModels()
-                } label: {
-                  Image(systemName: "arrow.clockwise")
-                }
-                .help("Refresh models")
-                .accessibilityLabel("Refresh models")
+                  .disabled(!settings.hasLLMCredentials || model.modelListStatus == .loading)
               }
+            } else {
+              ModelComboBox(
+                model: $settings.model, models: model.availableLLMModels,
+                placeholder: "Type or choose a model name", takesFocus: modelFieldFocused)
+              Button {
+                model.refreshLLMModels()
+              } label: {
+                Image(systemName: "arrow.clockwise")
+              }
+              .help("Refresh models")
+              .accessibilityLabel("Refresh models")
+              .disabled(!settings.hasLLMCredentials || model.modelListStatus == .loading)
             }
-            .disabled(!settings.hasLLMCredentials || model.modelListStatus == .loading)
           }
         }
 
@@ -359,7 +340,6 @@ struct SettingsView: View {
       StatusLabel(message, symbol: "xmark.circle.fill", tint: .red)
         .lineLimit(3)
     case (.idle, .failed(let message)):
-      // Many OpenAI-compatible APIs cannot list models; a typed name still works.
       VStack(alignment: .leading, spacing: 2) {
         StatusLabel(message, symbol: "exclamationmark.circle.fill", tint: .orange)
           .lineLimit(3)
@@ -367,9 +347,16 @@ struct SettingsView: View {
           .font(.caption)
           .foregroundStyle(.secondary)
       }
-    case (.idle, .idle):
-      Text("Add a base URL and API key to load models.")
+    case (.idle, .unavailable):
+      Text("This API doesn’t list models. Type a model name.")
         .foregroundStyle(.secondary)
+    case (.idle, .idle):
+      Text(
+        settings.hasLLMCredentials
+          ? "Type a model name, or load the list."
+          : "Add a base URL and API key to load models."
+      )
+      .foregroundStyle(.secondary)
     case (.idle, .loading):
       HStack(spacing: 6) {
         ProgressView().controlSize(.small)

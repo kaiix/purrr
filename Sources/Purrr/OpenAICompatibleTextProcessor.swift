@@ -38,6 +38,7 @@ enum TextProcessorError: LocalizedError {
   case invalidResponse
   case requestFailed(String)
   case emptyOutput
+  case modelListUnavailable
 
   var errorDescription: String? {
     switch self {
@@ -49,6 +50,8 @@ enum TextProcessorError: LocalizedError {
       message
     case .emptyOutput:
       "The LLM returned empty text."
+    case .modelListUnavailable:
+      "This API doesn’t list models."
     }
   }
 }
@@ -166,6 +169,8 @@ final class OpenAICompatibleTextProcessor: TextProcessor {
     guard let http = response as? HTTPURLResponse else {
       throw TextProcessorError.invalidResponse
     }
+    // Not found, method not allowed, or not implemented: the API has no such endpoint.
+    if [404, 405, 501].contains(http.statusCode) { throw TextProcessorError.modelListUnavailable }
     guard (200..<300).contains(http.statusCode) else {
       let serverMessage = Self.serverErrorMessage(from: data)
       throw TextProcessorError.requestFailed(
@@ -173,7 +178,7 @@ final class OpenAICompatibleTextProcessor: TextProcessor {
       )
     }
     guard let decoded = try? JSONDecoder().decode(ModelListBody.self, from: data) else {
-      throw TextProcessorError.invalidResponse
+      throw TextProcessorError.modelListUnavailable
     }
 
     let models = Set(
@@ -272,13 +277,14 @@ final class OpenAICompatibleTextProcessor: TextProcessor {
 
   private static func serverErrorMessage(from data: Data) -> String? {
     let raw = try? JSONSerialization.jsonObject(with: data)
-    let object = (raw as? [String: Any]) ?? (raw as? [[String: Any]])?.first
-    guard let error = object?["error"] as? [String: Any],
-      let message = error["message"] as? String
-    else {
+    guard let object = (raw as? [String: Any]) ?? (raw as? [[String: Any]])?.first else {
       return nil
     }
-    return String(message.prefix(300))
+    // OpenAI sends one `error` object. Cloudflare sends a list, as `errors` or `error`.
+    let error = object["error"] ?? object["errors"]
+    let details = (error as? [String: Any]) ?? (error as? [[String: Any]])?.first
+    let message = details?["message"] ?? object["message"]
+    return (message as? String).map { String($0.prefix(300)) }
   }
 
   private static func cleanOutput(_ output: String) -> String {
