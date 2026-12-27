@@ -250,6 +250,9 @@ final class RecordingBuffer: NSObject, AVCaptureAudioDataOutputSampleBufferDeleg
   private var meteredCount = 0
   private var meter = WaveformMeter()
   private var streamingSessionID: UInt64?
+  // Bluetooth microphones deliver exact zeros for a second or more while they wake. Speech
+  // during that time is lost, so the waveform must not look live yet.
+  private var hasSignal = false
 
   init(onPCMChunk: ((Data) -> Void)?, onLevel: ((UInt64, Double) -> Void)?) {
     self.onPCMChunk = onPCMChunk
@@ -266,6 +269,7 @@ final class RecordingBuffer: NSObject, AVCaptureAudioDataOutputSampleBufferDeleg
 
   func append(_ samples: Data) {
     pcmData.append(samples)
+    if !hasSignal { hasSignal = samples.contains { $0 != 0 } }
     guard streamingSessionID != nil else { return }
     updateMeter()
     if pcmData.count - deliveredCount >= Self.chunkSize { deliverPendingAudio() }
@@ -284,10 +288,10 @@ final class RecordingBuffer: NSObject, AVCaptureAudioDataOutputSampleBufferDeleg
       pcmData: pcmData, duration: Double(pcmData.count) / Double(Self.bytesPerSecond))
   }
 
-  // Show the first input immediately, then meter at 50 ms without changing ASR batching.
+  // Show the first real input immediately, then meter at 50 ms without changing ASR batching.
   private func updateMeter() {
     let meterSize = Self.bytesPerSecond / 20
-    guard let streamingSessionID, !pcmData.isEmpty,
+    guard let streamingSessionID, hasSignal,
       meteredCount == 0 || pcmData.count - meteredCount >= meterSize
     else { return }
     meteredCount = pcmData.count

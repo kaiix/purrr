@@ -285,8 +285,9 @@ private struct VoiceWaveformView: View {
   private func barOpacity(at index: Int) -> Double {
     let distanceFromLatest = samples.count - index - 1
     let age = max(0.5, 0.96 - Double(distanceFromLatest) * 0.05)
-    // Keep the same dashed baseline during startup; highlight the newest bar only once live.
-    if hasInput && distanceFromLatest == 0 { return age }
+    // Stay clearly dim until the microphone delivers sound; highlight the newest bar once live.
+    guard hasInput else { return 0.25 }
+    if distanceFromLatest == 0 { return age }
     return age * (0.6 + 0.4 * min(1, Double(samples[index]) * 3))
   }
 }

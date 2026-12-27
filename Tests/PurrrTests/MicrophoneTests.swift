@@ -124,6 +124,28 @@ final class MicrophoneTests: XCTestCase {
     XCTAssertEqual(audio.duration, 0.11, accuracy: 0.001)
   }
 
+  func testMeterWaitsForAWakingMicrophoneButKeepsItsAudio() {
+    var levels: [Double] = []
+    var streamed = Data()
+    let buffer = RecordingBuffer(
+      onPCMChunk: { streamed.append($0) }, onLevel: { _, level in levels.append(level) })
+    let waking = Data(repeating: 0, count: 6_400)
+    buffer.append(waking)
+    buffer.startStreaming(sessionID: 1)
+    buffer.append(waking)
+    XCTAssertTrue(levels.isEmpty, "Digital silence must not look like a live microphone.")
+
+    buffer.append(pcm(328))
+    XCTAssertEqual(levels.count, 1)
+    XCTAssertGreaterThan(levels.first ?? 0, 0)
+    // A pause after the microphone is live still reports silence.
+    buffer.append(waking)
+    XCTAssertEqual(levels.count, 2)
+    XCTAssertEqual(levels.last, 0)
+    XCTAssertEqual(buffer.finish().pcmData, waking + waking + pcm(328) + waking)
+    XCTAssertEqual(streamed, waking + waking + pcm(328) + waking)
+  }
+
   func testSpeculativeAudioIsLocalUntilConfirmedAndNeverStreamsAfterFinish() {
     var streamed = Data()
     var meters: [UInt64] = []
