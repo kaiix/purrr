@@ -48,6 +48,14 @@ final class SourceCasingTests: XCTestCase {
     }
   }
 
+  func testRequestHeadingIsTheStockHeadingUnlessTheUserRenamesThePreset() {
+    var preset = AdditionalInstruction.englishCapitalization
+    XCTAssertEqual(preset.name, "Normalize English capitalization")
+    XCTAssertEqual(preset.heading, "English capitalization")
+    preset.name = "My casing"
+    XCTAssertEqual(preset.heading, "My casing")
+  }
+
   @MainActor
   func testCapitalizationPresetIsAddedOnceAndStaysOffForABlankBasePrompt() throws {
     let suite = "CapitalizationPresetTests-\(UUID().uuidString)"

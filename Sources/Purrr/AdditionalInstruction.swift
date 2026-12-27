@@ -17,7 +17,7 @@ struct AdditionalInstruction: Codable, Equatable, Identifiable {
   /// While enabled, `SourceCasing` also lowercases the source text of the request.
   static let englishCapitalization = Self(
     id: "english-capitalization",
-    name: "English capitalization",
+    name: "Normalize English capitalization",
     prompt: """
       Restore the official capitalization of product, company, and personal names (github → GitHub, claude code → Claude Code). Keep acronyms (API) and words like Monday capitalized. Write other English words in lowercase, except at the start of an English sentence. Never translate.
       """,
@@ -73,7 +73,14 @@ struct AdditionalInstruction: Codable, Equatable, Identifiable {
     defaultPrompt.map { prompt != $0 } ?? false
   }
 
-  // The name as shown in Settings and as the instruction's heading in the request.
+  // The name as shown in Settings.
+  /// The heading above this instruction in the request. The capitalization preset does not send its
+  /// stock name: with "Normalize" in the heading, a small model stopped resolving spoken corrections.
+  var heading: String {
+    let preset = Self.englishCapitalization
+    return id == preset.id && name == preset.name ? "English capitalization" : title
+  }
+
   var title: String {
     let name = name.split(whereSeparator: \.isNewline).joined(separator: " ")
       .trimmingCharacters(in: .whitespaces)

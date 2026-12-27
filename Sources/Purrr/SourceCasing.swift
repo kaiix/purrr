@@ -2,8 +2,8 @@ import Foundation
 
 /// The speech engine capitalizes ordinary words inside Chinese text, and has no setting for it.
 /// Models reliably restore the capitals of known names but hesitate to lowercase a word that might
-/// be one, so title-cased words are lowercased before the request. Only the English capitalization
-/// preset uses this, because its prompt is what restores the names.
+/// be one, so title-cased words are lowercased before the request. Only the Normalize English
+/// capitalization preset uses this, because its prompt is what restores the names.
 enum SourceCasing {
   // Whole title-cased words only, with or without accents. Acronyms, camel case, and parts of paths,
   // URLs, file names, and identifiers keep their case.
