@@ -8,6 +8,7 @@ struct VocabularyView: View {
   }
 
   @ObservedObject var vocabulary: VocabularyStore
+  @Binding private var onScreenContextEnabled: Bool
   var llmState: LLMState
   var onReview: () -> Void
   @Binding private var editRequest: UUID?
@@ -19,11 +20,14 @@ struct VocabularyView: View {
   @State private var errorMessage: String?
 
   init(
-    vocabulary: VocabularyStore, editRequest: Binding<UUID?> = .constant(nil),
+    vocabulary: VocabularyStore,
+    onScreenContextEnabled: Binding<Bool> = .constant(true),
+    editRequest: Binding<UUID?> = .constant(nil),
     suggestionRequest: Binding<String?> = .constant(nil),
     llmState: LLMState = .off, onReview: @escaping () -> Void = {}
   ) {
     self.vocabulary = vocabulary
+    _onScreenContextEnabled = onScreenContextEnabled
     self.llmState = llmState
     self.onReview = onReview
     _editRequest = editRequest
@@ -47,7 +51,15 @@ struct VocabularyView: View {
               Text("Learns names and terms from your edits. Words and edits go to your LLM.")
             }
           }
-          if vocabulary.collectsEdits && !llmAvailable {
+          Toggle(isOn: $onScreenContextEnabled) {
+            Text("Use on-screen context")
+            if !onScreenContextEnabled || llmAvailable {
+              Text(
+                "Reads the active window in memory while you speak. Only matching spelling hints go to your LLM."
+              )
+            }
+          }
+          if (vocabulary.collectsEdits || onScreenContextEnabled) && !llmAvailable {
             StatusLabel(
               llmState == .off
                 ? "Not used while the LLM is off." : "Not used until the LLM is set up.",

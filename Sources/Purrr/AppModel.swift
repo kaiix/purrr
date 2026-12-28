@@ -58,6 +58,8 @@ final class AppModel: ObservableObject {
   private let speechEngine: any SpeechEngine
   private let textProcessor: any TextProcessor
   private let delivery: TextDeliveryService
+  private let screenContextCapture: any ScreenContextCapturing
+  private let screenContextGraceTimeout: TimeInterval
   private let submittedTextObserver = SubmittedTextObserver()
   private let windows = AppWindowCoordinator()
   private let showMicrophoneNotice: @MainActor (String) -> Void
@@ -66,6 +68,8 @@ final class AppModel: ObservableObject {
   private var unannouncedMicrophone: (chosen: Microphone?, used: Microphone)?
   private var destination: CapturedDestination?
   private var destinationRecoveryTask: Task<Void, Never>?
+  private var screenContextTask: Task<Void, Never>?
+  private var capturedScreenContext: ScreenContextSnapshot?
   private var activeTargetLanguage: TranslationLanguage?
   private var isRequestingPermission = false
   private var finishWhenReady = false
@@ -99,6 +103,8 @@ final class AppModel: ObservableObject {
     audioRecorder: any RecordingInput = AudioRecorder(),
     speechEngine: any SpeechEngine = DoubaoImeSpeechEngine(),
     textProcessor: any TextProcessor = OpenAICompatibleTextProcessor(),
+    screenContextCapture: any ScreenContextCapturing = ScreenContextCapture(),
+    screenContextGraceTimeout: TimeInterval = 0.05,
     tailDrainSleep: @escaping @Sendable (TimeInterval) async throws -> Void = {
       try await Task.sleep(for: .seconds($0))
     },
@@ -108,6 +114,8 @@ final class AppModel: ObservableObject {
     self.history = history
     self.vocabulary = vocabularyStore ?? VocabularyStore()
     self.delivery = delivery
+    self.screenContextCapture = screenContextCapture
+    self.screenContextGraceTimeout = screenContextGraceTimeout
     self.audioRecorder = audioRecorder
     self.speechEngine = speechEngine
     self.textProcessor = textProcessor
@@ -231,6 +239,8 @@ final class AppModel: ObservableObject {
 
   deinit {
     for task in vocabularyReviewTasks.values { task.cancel() }
+    destinationRecoveryTask?.cancel()
+    screenContextTask?.cancel()
     clockTask?.cancel()
     tailDrainTask?.cancel()
     connectionTestTask?.cancel()
@@ -677,6 +687,7 @@ final class AppModel: ObservableObject {
     panelController?.show(opening: true)
     let presentedAt = ProcessInfo.processInfo.systemUptime
     startDestinationRecovery()
+    startScreenContextCapture(for: mode)
     // Audio readiness overlaps presentation. Neither number measures compositor latency.
     Self.startupLogger.info(
       "Recording startup (ms): dispatch=\((beganAt - triggeredAt) * 1_000, format: .fixed(precision: 1)) capture=\((capturedAt - beganAt) * 1_000, format: .fixed(precision: 1)) permission=\((permittedAt - capturedAt) * 1_000, format: .fixed(precision: 1)) speechSetup=\((speechStartedAt - permittedAt) * 1_000, format: .fixed(precision: 1)) ui=\((panelPreparedAt - speechStartedAt) * 1_000, format: .fixed(precision: 1)) present=\((presentedAt - panelPreparedAt) * 1_000, format: .fixed(precision: 1)) total=\((presentedAt - triggeredAt) * 1_000, format: .fixed(precision: 1))"
@@ -721,7 +732,79 @@ final class AppModel: ObservableObject {
         !Task.isCancelled, let self, self.currentSessionID == sessionID
       else { return }
       self.destination?.focusedElement = element
+      if let mode = self.activeMode, self.phase.canFinishRecording {
+        self.startScreenContextCapture(for: mode)
+      }
     }
+  }
+
+  private func shouldCaptureScreenContext(for mode: SessionMode) -> Bool {
+    settings.onScreenContextEnabled
+      && (mode == .translate || settings.llmEnabled)
+      && settings.isLLMConfigured
+      && pendingRetryID == nil
+  }
+
+  private func startScreenContextCapture(for mode: SessionMode) {
+    screenContextTask?.cancel()
+    screenContextTask = nil
+    guard shouldCaptureScreenContext(for: mode), let destination else {
+      capturedScreenContext = nil
+      return
+    }
+    let sessionID = currentSessionID
+    let capture = screenContextCapture
+    screenContextTask = Task { [weak self] in
+      let outcome = await capture.capture(for: destination)
+      guard !Task.isCancelled else { return }
+      await MainActor.run {
+        guard let self, self.currentSessionID == sessionID else { return }
+        switch outcome {
+        case .captured(let snapshot) where !snapshot.isEmpty:
+          self.capturedScreenContext = snapshot
+        case .refused:
+          self.capturedScreenContext = nil
+        case .captured, .unavailable:
+          break
+        }
+      }
+    }
+  }
+
+  private func resolveContextTerms(
+    for transcript: String,
+    mode: SessionMode,
+    sessionID: UInt64,
+    excluding vocabularyTerms: [String]
+  ) async -> [String] {
+    let task = screenContextTask
+    screenContextTask = nil
+    guard shouldCaptureScreenContext(for: mode) else {
+      task?.cancel()
+      capturedScreenContext = nil
+      return []
+    }
+    if let task, capturedScreenContext == nil, screenContextGraceTimeout > 0 {
+      let grace = screenContextGraceTimeout
+      let timeout = Task {
+        try? await Task.sleep(for: .seconds(grace))
+        task.cancel()
+      }
+      await task.value
+      timeout.cancel()
+    }
+    task?.cancel()
+    guard sessionID == currentSessionID else { return [] }
+    let resolved = capturedScreenContext
+    capturedScreenContext = nil
+    guard let resolved, !resolved.isEmpty else { return [] }
+    return await Task.detached(priority: .userInitiated) {
+      ScreenContextMatcher.match(
+        snapshot: resolved,
+        transcript: transcript,
+        excluding: vocabularyTerms
+      )
+    }.value
   }
 
   private func handleRecordingInterruption() {
@@ -811,7 +894,16 @@ final class AppModel: ObservableObject {
     guard let mode = activeMode else { return }
     let sessionID = currentSessionID
     pendingTranscript = transcript
-    let configuration = llmConfiguration(includeVocabulary: true)
+    let baseConfiguration = llmConfiguration(includeVocabulary: true)
+    let contextTerms = await resolveContextTerms(
+      for: transcript,
+      mode: mode,
+      sessionID: sessionID,
+      excluding: baseConfiguration.vocabulary
+    )
+    guard sessionID == currentSessionID else { return }
+    var configuration = baseConfiguration
+    configuration.contextTerms = contextTerms
     var output = transcript
     var usedFallback = false
     var fallbackMessage: String?
@@ -1052,6 +1144,9 @@ final class AppModel: ObservableObject {
     finishWhenReady = false
     destinationRecoveryTask?.cancel()
     destinationRecoveryTask = nil
+    screenContextTask?.cancel()
+    screenContextTask = nil
+    capturedScreenContext = nil
     destination = nil
     audioLevel.send(nil)
     elapsed = 0

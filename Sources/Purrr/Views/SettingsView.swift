@@ -36,11 +36,15 @@ struct SettingsView: View {
           dictatePrompt: $settings.dictatePrompt, translatePrompt: $settings.translatePrompt,
           dictateInstructions: $settings.dictateInstructions,
           translateInstructions: $settings.translateInstructions,
-          vocabulary: model.vocabulary, targetLanguage: settings.targetLanguage,
+          vocabulary: model.vocabulary,
+          onScreenContextEnabled: settings.onScreenContextEnabled,
+          targetLanguage: settings.targetLanguage,
           llmState: llmState, onOpenLLM: { model.settingsTab = .llm })
       case .vocabulary:
         VocabularyView(
-          vocabulary: model.vocabulary, editRequest: $model.vocabularyEditRequest,
+          vocabulary: model.vocabulary,
+          onScreenContextEnabled: $settings.onScreenContextEnabled,
+          editRequest: $model.vocabularyEditRequest,
           suggestionRequest: $model.vocabularySuggestionRequest,
           llmState: llmState,
           onReview: { model.reviewVocabularyEdits() }
@@ -72,8 +76,8 @@ struct SettingsView: View {
       switch model.settingsTab {
       case .general: 592
       case .llm: 464
-      case .prompts: 676
-      case .vocabulary: 590
+      case .prompts: 720
+      case .vocabulary: 630
       }
     return min(preferred, (NSScreen.main?.visibleFrame.height ?? 900) - 64)
   }

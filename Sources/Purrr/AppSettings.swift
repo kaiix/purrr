@@ -5,6 +5,7 @@ import Foundation
 final class AppSettings: ObservableObject {
   private enum Key {
     static let llmEnabled = "llmEnabled"
+    static let onScreenContextEnabled = "onScreenContextEnabled"
     static let baseURL = "llmBaseURL"
     static let model = "llmModel"
     static let reasoningEffort = "llmReasoningEffort"
@@ -43,6 +44,11 @@ final class AppSettings: ObservableObject {
 
   @Published var llmEnabled: Bool {
     didSet { defaults.set(llmEnabled, forKey: Key.llmEnabled) }
+  }
+
+  /// Ephemeral spelling hints matched locally from the active destination window (on by default).
+  @Published var onScreenContextEnabled: Bool {
+    didSet { defaults.set(onScreenContextEnabled, forKey: Key.onScreenContextEnabled) }
   }
 
   @Published var baseURL: String {
@@ -124,6 +130,8 @@ final class AppSettings: ObservableObject {
   init(defaults: UserDefaults = .standard, apiKey: String? = nil) {
     self.defaults = defaults
     llmEnabled = defaults.bool(forKey: Key.llmEnabled)
+    onScreenContextEnabled =
+      defaults.object(forKey: Key.onScreenContextEnabled) as? Bool ?? true
     baseURL = defaults.string(forKey: Key.baseURL) ?? "https://api.openai.com/v1"
     self.apiKey = apiKey ?? KeychainStore.string(for: Key.apiKey)
     model = defaults.string(forKey: Key.model) ?? ""
