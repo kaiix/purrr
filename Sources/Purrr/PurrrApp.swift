@@ -26,7 +26,7 @@ struct PurrrApp: App {
   @StateObject private var model: AppModel
 
   init() {
-    let settings = AppSettings()
+    let settings = AppSettings.live()
     let history = HistoryStore()
     _settings = StateObject(wrappedValue: settings)
     _history = StateObject(wrappedValue: history)

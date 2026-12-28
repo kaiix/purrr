@@ -212,6 +212,23 @@ final class RecordingStartupTests: XCTestCase {
     XCTAssertEqual(model.history.entry(id: id)?.failureMessage, "Rate limit reached.")
   }
 
+  func testIsolatedSettingsNeverReadKeychainAndPersistAPIKeyOnlyThroughInjectedWriter() throws {
+    let suite = "AppSettingsIsolationTests.\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+
+    // Isolated UserDefaults must not read the host Keychain even when apiKey is omitted.
+    let isolated = AppSettings(defaults: defaults)
+    XCTAssertEqual(isolated.apiKey, "")
+
+    var saved: [String] = []
+    let observed = AppSettings(
+      defaults: defaults, apiKey: "initial", saveAPIKey: { saved.append($0) })
+    XCTAssertEqual(saved, [])
+    observed.apiKey = "updated"
+    XCTAssertEqual(saved, ["updated"])
+  }
+
   private func waitForSuccess(_ model: AppModel) async throws {
     let succeeded = expectation(description: "Session succeeded")
     let observation = model.$phase.first { $0 == .succeeded }.sink { _ in succeeded.fulfill() }

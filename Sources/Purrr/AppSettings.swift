@@ -25,6 +25,7 @@ final class AppSettings: ObservableObject {
   }
 
   private let defaults: UserDefaults
+  private let saveAPIKey: (String) -> Void
   private let encoder = JSONEncoder()
   private let decoder = JSONDecoder()
 
@@ -56,7 +57,7 @@ final class AppSettings: ObservableObject {
   }
 
   @Published var apiKey: String {
-    didSet { KeychainStore.set(apiKey, for: Key.apiKey) }
+    didSet { saveAPIKey(apiKey) }
   }
 
   @Published var model: String {
@@ -127,13 +128,27 @@ final class AppSettings: ObservableObject {
     set { defaults.set(newValue, forKey: Key.lastUsedMicrophoneID) }
   }
 
-  init(defaults: UserDefaults = .standard, apiKey: String? = nil) {
+  /// Production settings backed by `UserDefaults` and the system Keychain.
+  static func live(defaults: UserDefaults = .standard) -> AppSettings {
+    AppSettings(
+      defaults: defaults,
+      apiKey: KeychainStore.string(for: Key.apiKey),
+      saveAPIKey: { KeychainStore.set($0, for: Key.apiKey) }
+    )
+  }
+
+  init(
+    defaults: UserDefaults = .standard,
+    apiKey: String = "",
+    saveAPIKey: @escaping (String) -> Void = { _ in }
+  ) {
     self.defaults = defaults
+    self.saveAPIKey = saveAPIKey
     llmEnabled = defaults.bool(forKey: Key.llmEnabled)
     onScreenContextEnabled =
       defaults.object(forKey: Key.onScreenContextEnabled) as? Bool ?? true
     baseURL = defaults.string(forKey: Key.baseURL) ?? "https://api.openai.com/v1"
-    self.apiKey = apiKey ?? KeychainStore.string(for: Key.apiKey)
+    self.apiKey = apiKey
     model = defaults.string(forKey: Key.model) ?? ""
     reasoningEffort =
       defaults.string(forKey: Key.reasoningEffort).flatMap(ReasoningEffort.init) ?? .default
