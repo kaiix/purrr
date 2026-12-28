@@ -130,6 +130,17 @@ final class ScreenContextTests: XCTestCase {
       snapshot: longPathSnapshot, transcript: "check tracker in inserted text tracker")
     XCTAssertTrue(longPathHits.contains("InsertedTextTracker.swift"), "Got \(longPathHits)")
     XCTAssertFalse(longPathHits.contains("ertedTextTracker.swift"), "Got \(longPathHits)")
+
+    // Spoken "dot" must match full compact tokens (e.g. `AppModel.swift`), not bare stems.
+    let dotStemSnapshot = ScreenContextSnapshot(
+      windowTitle: "Editor",
+      visibleText: "Opened UserName.swift in project",
+      isTerminal: false
+    )
+    XCTAssertFalse(
+      ScreenContextMatcher.match(snapshot: dotStemSnapshot, transcript: "set user dot name to null")
+        .contains("UserName.swift")
+    )
     XCTAssertFalse(
       ScreenContextMatcher.unwrapSoftWrappedLines(terminalSnapshot.visibleText)
         .contains("Supabaseprovider"),
@@ -259,6 +270,21 @@ final class ScreenContextTests: XCTestCase {
       hits.contains("AppModel.swift"),
       "Cheap exact Latin match must survive dense Chinese screens: \(hits)"
     )
+
+    // Deterministically expire the budget immediately after scrubbing: exact Latin matches must
+    // still succeed without running fuzzy or Chinese loops.
+    var clockCalls = 0
+    let expiredHits = ScreenContextMatcher.match(
+      snapshot: ScreenContextSnapshot(
+        windowTitle: "Editor", visibleText: "Updated AppModel.swift and 瓴羊", isTerminal: false),
+      transcript: "check app model dot swift and 灵羊",
+      timeBudget: 0.08,
+      now: {
+        clockCalls += 1
+        return clockCalls <= 3 ? 0.0 : 1.0
+      }
+    )
+    XCTAssertEqual(expiredHits, ["AppModel.swift"])
   }
 
   func testSecurityExclusionsAndContainerSkipRules() {

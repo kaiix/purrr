@@ -120,11 +120,12 @@ enum ScreenContextMatcher {
     transcript: String,
     excluding vocabulary: [String] = [],
     limit: Int = maximumTerms,
-    timeBudget: TimeInterval = defaultTimeBudgetSeconds
+    timeBudget: TimeInterval = defaultTimeBudgetSeconds,
+    now: () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent
   ) -> [String] {
     guard limit > 0 else { return [] }
-    let deadline = CFAbsoluteTimeGetCurrent() + timeBudget
-    func hasBudget() -> Bool { CFAbsoluteTimeGetCurrent() < deadline }
+    let deadline = now() + timeBudget
+    func hasBudget() -> Bool { now() < deadline }
     guard hasBudget() else { return [] }
 
     let trimmedTranscript = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -133,7 +134,6 @@ enum ScreenContextMatcher {
     let preparedText = String(prepareScreenText(snapshot).prefix(maximumPreparedCharacters))
     guard !preparedText.isEmpty, hasBudget() else { return [] }
     let scrubbedText = scrubSensitiveContent(preparedText)
-    guard hasBudget() else { return [] }
 
     let excludedLowercased = Set(
       vocabulary.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
@@ -535,8 +535,13 @@ enum ScreenContextMatcher {
   ) {
     guard !entries.isEmpty else { return }
 
+    var byExactKey: [String: [LatinEntry]] = [:]
     var subtokenFrequency: [String: Int] = [:]
     for entry in entries {
+      byExactKey[entry.compact, default: []].append(entry)
+      if entry.compactStem != entry.compact {
+        byExactKey[entry.compactStem, default: []].append(entry)
+      }
       for subtoken in Set(entry.subtokens) { subtokenFrequency[subtoken, default: 0] += 1 }
     }
 
@@ -575,6 +580,31 @@ enum ScreenContextMatcher {
       }
     }
 
+    // Pass 1: check exact compact, stem, and spoken-dot full-compact matches before the fuzzy
+    // loop so they are never starved by fuzzy comparisons or slow scrubbing on dense screens.
+    for span in spans {
+      var exactMatches = byExactKey[span.compact] ?? []
+      if span.dotNormalizedCompact != span.compact,
+        let dotMatches = byExactKey[span.dotNormalizedCompact]
+      {
+        exactMatches.append(
+          contentsOf: dotMatches.filter { $0.compact == span.dotNormalizedCompact })
+      }
+      for entry in exactMatches {
+        if span.wordCount == 1 && span.raw.lowercased() == entry.original.lowercased() {
+          let hasDistinctiveShape =
+            entry.original.dropFirst().contains(where: \.isUppercase)
+            || entry.original.contains { $0.isNumber || $0 == "_" || $0 == "-" || $0 == "." }
+          guard
+            hasDistinctiveShape
+              && identifierShapeRank(entry.original) > identifierShapeRank(span.raw)
+          else { continue }
+        }
+        record(entry.original, 1.35)
+      }
+    }
+
+    // Pass 2 (budgeted): prefix, distinctive sub-token, and fuzzy phonetic matching.
     for span in spans {
       guard hasBudget() else { return }
       for entry in entries {
@@ -582,18 +612,6 @@ enum ScreenContextMatcher {
           || (span.dotNormalizedCompact != span.compact
             && span.dotNormalizedCompact == entry.compact)
         {
-          if span.wordCount == 1 && span.raw.lowercased() == entry.original.lowercased() {
-            let hasDistinctiveShape =
-              entry.original.dropFirst().contains(where: \.isUppercase)
-              || entry.original.contains { $0.isNumber || $0 == "_" || $0 == "-" || $0 == "." }
-            guard
-              hasDistinctiveShape
-                && identifierShapeRank(entry.original)
-                  > identifierShapeRank(
-                    span.raw)
-            else { continue }
-          }
-          record(entry.original, 1.35)
           continue
         }
 
