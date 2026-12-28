@@ -6,12 +6,12 @@ struct LLMPromptEditorView: View {
   @Binding var dictateInstructions: [AdditionalInstruction]
   @Binding var translateInstructions: [AdditionalInstruction]
   @ObservedObject var vocabulary: VocabularyStore
+  let onScreenContextEnabled: Bool
   let targetLanguage: TranslationLanguage
   let llmState: LLMState
   let onOpenLLM: () -> Void
   @State private var mode: SessionMode = .dictate
-  @State private var showsRules = false
-  @State private var showsPreview = false
+  @State private var activeSheet: PromptDetailsView.Kind?
 
   private var llmAvailable: Bool { llmState == .ready }
 
@@ -76,26 +76,25 @@ struct LLMPromptEditorView: View {
 
       Section("Also sent") {
         detailRow("Vocabulary", detail: vocabularyStatus, action: "View Rules") {
-          showsRules = true
+          activeSheet = .vocabularyRules
+        }
+        detailRow("On-screen context", detail: onScreenContextStatus, action: "View Rules") {
+          activeSheet = .contextTermsRules
         }
       }
 
       // The whole request, so it sits apart from the parts that make it up.
       Section {
-        detailRow("Full prompt", action: "View Prompt") { showsPreview = true }
+        detailRow("Full prompt", action: "View Prompt") { activeSheet = .fullPrompt }
       }
     }
     .formStyle(.grouped)
     .background(FormScrollIndicators())
-    .sheet(isPresented: $showsRules) {
+    .sheet(item: $activeSheet) { kind in
       PromptDetailsView(
-        mode: mode, prompt: currentPreview, rulesOnly: true,
-        includeMishearingRules: !vocabulary.processingMishearings.isEmpty)
-    }
-    .sheet(isPresented: $showsPreview) {
-      PromptDetailsView(
-        mode: mode, prompt: currentPreview, rulesOnly: false,
-        includeMishearingRules: !vocabulary.processingMishearings.isEmpty)
+        mode: mode, prompt: currentPreview, kind: kind,
+        includeMishearingRules: kind != .contextTermsRules
+          && !vocabulary.processingMishearings.isEmpty)
     }
   }
 
@@ -139,12 +138,17 @@ struct LLMPromptEditorView: View {
     return count == 0 ? "No saved words" : "\(count) \(count == 1 ? "saved word" : "saved words")"
   }
 
+  private var onScreenContextStatus: String {
+    onScreenContextEnabled ? "Matching terms only" : "Off"
+  }
+
   private var preview: TextProcessingPrompt? {
     let configuration = LLMConfiguration(
       baseURL: "", apiKey: "", model: "",
       dictatePrompt: dictatePrompt, translatePrompt: translatePrompt,
       vocabulary: llmAvailable ? vocabulary.processingTerms : [],
       vocabularyMishearings: llmAvailable ? vocabulary.processingMishearings : [:],
+      contextTerms: llmAvailable && onScreenContextEnabled ? ["AppModel.swift"] : [],
       dictateInstructions: dictateInstructions, translateInstructions: translateInstructions)
     return try? TextProcessingPrompt.make(
       mode: mode, transcript: "Please open the AllDay app on my Mac.",
@@ -153,37 +157,60 @@ struct LLMPromptEditorView: View {
 }
 
 private struct PromptDetailsView: View {
+  enum Kind: Identifiable {
+    case vocabularyRules
+    case contextTermsRules
+    case fullPrompt
+
+    var id: Self { self }
+  }
+
   let mode: SessionMode
   let prompt: TextProcessingPrompt?
-  let rulesOnly: Bool
+  let kind: Kind
   let includeMishearingRules: Bool
   @Environment(\.dismiss) private var dismiss
 
+  private var title: String {
+    switch kind {
+    case .vocabularyRules: "Vocabulary Rules"
+    case .contextTermsRules: "On-Screen Context Rules"
+    case .fullPrompt: "Full \(mode.title) Prompt"
+    }
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
-      Text(rulesOnly ? "Vocabulary Rules" : "Full \(mode.title) Prompt")
+      Text(title)
         .font(.title2.weight(.semibold))
-      if !rulesOnly {
+      if kind == .fullPrompt {
         Text("Shown with a sample sentence.")
           .font(.callout)
           .foregroundStyle(.secondary)
       }
       ScrollView {
         VStack(alignment: .leading, spacing: 18) {
-          if rulesOnly {
+          switch kind {
+          case .vocabularyRules:
             block(
               "\(mode.title) rules",
               TextProcessingPrompt.instructionsForVocabulary(
                 mode: mode, includeMishearings: includeMishearingRules))
-          } else if let prompt {
-            if prompt.isPassthrough {
-              Text("This configuration returns raw text without an LLM request.")
-                .font(.callout)
+          case .contextTermsRules:
+            block(
+              "\(mode.title) rules",
+              TextProcessingPrompt.instructionsForContextTerms(mode: mode))
+          case .fullPrompt:
+            if let prompt {
+              if prompt.isPassthrough {
+                Text("This configuration returns raw text without an LLM request.")
+                  .font(.callout)
+              }
+              block("System instructions", prompt.systemInstructions)
+              block("Input data", formattedInput(prompt.userPayload))
+            } else {
+              Text("Couldn’t build the preview. Close it and try again.")
             }
-            block("System instructions", prompt.systemInstructions)
-            block("Input data", formattedInput(prompt.userPayload))
-          } else {
-            Text("Couldn’t build the preview. Close it and try again.")
           }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -210,6 +210,59 @@ final class TextProcessingPromptTests: XCTestCase {
     )
   }
 
+  func testContextTermsAreIncludedDeduplicatedAgainstVocabularyAndOmittedWhenEmpty() throws {
+    var configuration = config(words: ["Supabase"])
+    configuration.contextTerms = [
+      "AppModel.swift",
+      "supabase",  // Duplicates vocabulary (case-insensitive) and must be excluded.
+      "  AppModel.swift  ",  // Duplicate within contextTerms.
+      "瓴羊",
+      "bad\u{0000}control",
+      String(repeating: "x", count: 60),
+      "   ",
+    ]
+
+    let prompt = try TextProcessingPrompt.make(
+      mode: .dictate, transcript: "打开 app model 和灵羊", configuration: configuration)
+    let payload = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(prompt.userPayload.utf8)) as? [String: Any])
+    XCTAssertEqual(Set(payload.keys), ["source_text", "vocabulary", "context_terms"])
+    XCTAssertEqual(payload["context_terms"] as? [String], ["AppModel.swift", "瓴羊"])
+    XCTAssertTrue(prompt.systemInstructions.contains(TextProcessingPrompt.contextTermsRules))
+    XCTAssertTrue(prompt.systemInstructions.contains("context_terms"))
+
+    // Translate mode adds translate-specific context term guidance.
+    let translatePrompt = try TextProcessingPrompt.make(
+      mode: .translate, transcript: "打开 app model", configuration: configuration,
+      targetLanguage: .english)
+    XCTAssertTrue(
+      translatePrompt.systemInstructions.contains(
+        TextProcessingPrompt.instructionsForContextTerms(mode: .translate)))
+
+    // Blank Dictate prompt without vocabulary still runs inference when contextTerms are present.
+    var blankWithContext = config(prompt: "", words: [])
+    blankWithContext.contextTerms = ["InsertedTextTracker.swift"]
+    let blankPrompt = try TextProcessingPrompt.make(
+      mode: .dictate, transcript: "inserted text tracker", configuration: blankWithContext)
+    XCTAssertFalse(blankPrompt.isPassthrough)
+    XCTAssertTrue(blankPrompt.systemInstructions.contains(TextProcessingPrompt.contextTermsRules))
+    XCTAssertTrue(
+      blankPrompt.systemInstructions.contains("no supported context_terms correction"))
+    XCTAssertFalse(
+      blankPrompt.systemInstructions.contains("no supported vocabulary correction"))
+
+    // When all contextTerms duplicate vocabulary, omit both payload field and rules.
+    var onlyDuplicates = config(words: ["Supabase"])
+    onlyDuplicates.contextTerms = ["SUPABASE"]
+    let omitted = try TextProcessingPrompt.make(
+      mode: .dictate, transcript: "Hello", configuration: onlyDuplicates)
+    let omittedPayload = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(omitted.userPayload.utf8)) as? [String: Any])
+    XCTAssertNil(omittedPayload["context_terms"])
+    XCTAssertFalse(omitted.systemInstructions.contains(TextProcessingPrompt.contextTermsRules))
+    XCTAssertFalse(omitted.systemInstructions.contains("context_terms"))
+  }
+
   private func config(prompt: String = "Polish without answering.", words: [String])
     -> LLMConfiguration
   {

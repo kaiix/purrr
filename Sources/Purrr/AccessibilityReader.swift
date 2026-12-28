@@ -479,14 +479,40 @@ enum AccessibilityReader {
     return nil
   }
 
+  /// Prefers `kAXVisibleCharacterRangeAttribute` so only onscreen characters are copied from long
+  /// terminals or documents, falling back to a bounded tail slice.
+  static func visibleOrTailTextValue(
+    of element: AXUIElement, maxLength: Int, tailLength: Int
+  ) -> String? {
+    if let visible = rangeAttribute(element, kAXVisibleCharacterRangeAttribute as String),
+      visible.length > 0,
+      let text = text(
+        of: element, in: CFRange(location: visible.location, length: min(visible.length, maxLength))
+      ),
+      !text.isEmpty
+    {
+      return text
+    }
+    if let full = textValue(of: element, tailLength: tailLength), !full.isEmpty {
+      return full.count > maxLength ? String(full.suffix(maxLength)) : full
+    }
+    return nil
+  }
+
   static func focusedWindowFrame(for processIdentifier: pid_t) -> CGRect? {
     guard let window = focusedWindow(processIdentifier: processIdentifier) else { return nil }
     return frame(of: window)
   }
 
-  private static func frame(of element: AXUIElement) -> CGRect? {
-    guard let positionValue = attribute(element, kAXPositionAttribute as String),
-      let sizeValue = attribute(element, kAXSizeAttribute as String),
+  static func frame(of element: AXUIElement) -> CGRect? {
+    frame(
+      from: multipleAttributes(
+        element, names: [kAXPositionAttribute as String, kAXSizeAttribute as String]))
+  }
+
+  static func frame(from attributes: [String: CFTypeRef]) -> CGRect? {
+    guard let positionValue = attributes[kAXPositionAttribute as String],
+      let sizeValue = attributes[kAXSizeAttribute as String],
       CFGetTypeID(positionValue) == AXValueGetTypeID(),
       CFGetTypeID(sizeValue) == AXValueGetTypeID()
     else {
@@ -504,7 +530,7 @@ enum AccessibilityReader {
     return CGRect(origin: position, size: size)
   }
 
-  private static func pid(of element: AXUIElement) -> pid_t? {
+  static func pid(of element: AXUIElement) -> pid_t? {
     var processIdentifier: pid_t = 0
     guard AXUIElementGetPid(element, &processIdentifier) == .success else { return nil }
     return processIdentifier
@@ -555,8 +581,11 @@ enum AccessibilityReader {
     return settable.boolValue
   }
 
-  private static func stringAttribute(_ element: AXUIElement, _ name: String) -> String? {
-    attribute(element, name) as? String
+  static func stringAttribute(_ element: AXUIElement, _ name: String) -> String? {
+    guard let value = attribute(element, name) else { return nil }
+    if let string = value as? String { return string }
+    if let attributed = value as? NSAttributedString { return attributed.string }
+    return nil
   }
 
   private static func stringLikeAttribute(_ element: AXUIElement, _ name: String) -> String? {
@@ -566,7 +595,7 @@ enum AccessibilityReader {
     return nil
   }
 
-  private static func integerAttribute(_ element: AXUIElement, _ name: String) -> Int? {
+  static func integerAttribute(_ element: AXUIElement, _ name: String) -> Int? {
     guard let value = attribute(element, name) else { return nil }
     if let number = value as? NSNumber {
       return number.intValue
@@ -574,12 +603,48 @@ enum AccessibilityReader {
     return value as? Int
   }
 
-  private static func elementAttribute(_ element: AXUIElement, _ name: String) -> AXUIElement? {
+  static func rangeAttribute(_ element: AXUIElement, _ name: String) -> CFRange? {
+    guard let value = attribute(element, name), CFGetTypeID(value) == AXValueGetTypeID() else {
+      return nil
+    }
+    var range = CFRange(location: 0, length: 0)
+    return AXValueGetValue(value as! AXValue, .cfRange, &range) ? range : nil
+  }
+
+  static func elementAttribute(_ element: AXUIElement, _ name: String) -> AXUIElement? {
     guard let value = attribute(element, name), CFGetTypeID(value) == AXUIElementGetTypeID()
     else {
       return nil
     }
     return (value as! AXUIElement)
+  }
+
+  static func elementArrayAttribute(_ element: AXUIElement, _ name: String) -> [AXUIElement] {
+    attribute(element, name) as? [AXUIElement] ?? []
+  }
+
+  static func multipleAttributes(_ element: AXUIElement, names: [String]) -> [String: CFTypeRef] {
+    var valuesRef: CFArray?
+    guard
+      AXUIElementCopyMultipleAttributeValues(element, names as CFArray, [], &valuesRef) == .success,
+      let values = valuesRef as? [AnyObject]
+    else {
+      return [:]
+    }
+    var result: [String: CFTypeRef] = [:]
+    for (index, name) in names.enumerated() where index < values.count {
+      let value = values[index]
+      if CFGetTypeID(value) == AXValueGetTypeID() {
+        var error = AXError.success
+        if AXValueGetType(value as! AXValue) == .axError,
+          AXValueGetValue(value as! AXValue, .axError, &error)
+        {
+          continue
+        }
+      }
+      result[name] = value
+    }
+    return result
   }
 
   private static func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
