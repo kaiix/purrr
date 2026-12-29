@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import SwiftUI
 import XCTest
 
 @testable import Purrr
@@ -175,6 +176,54 @@ final class RecordingStartupTests: XCTestCase {
     // The message must not block the next attempt.
     model.toggle(.dictate)
     XCTAssertEqual(model.phase, .starting)
+  }
+
+  func testStripFadesBetweenStatesOfASessionButCutsWhenOneStartsOrFailsToStart() async throws {
+    try XCTSkipIf(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    let model = try makeModel()
+    var fades = 0
+    let host = NSHostingView(rootView: TranscriptionBarView(model: model, crossfade: { fades += 1 }))
+    let window = NSWindow(
+      contentRect: NSRect(origin: .zero, size: TranscriptionBarLayout.panelSize),
+      styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    defer { window.close() }
+    func draw() async {
+      await drainInputEvents()
+      host.layoutSubtreeIfNeeded()
+    }
+    await draw()
+
+    model.toggle(.dictate)
+    await draw()
+    let request = try XCTUnwrap(input.requests.first)
+    request.succeed()
+    await draw()
+    XCTAssertEqual(fades, 0)
+
+    model.toggle(.dictate)
+    await draw()
+    XCTAssertEqual(fades, 1)
+
+    speech.onEvent?(request.id, .final(" "))
+    await draw()
+    await draw()
+    XCTAssertEqual(model.failureTitle, "No speech")
+    XCTAssertEqual(fades, 2)
+
+    model.openFailureFix()
+    model.toggle(.dictate)
+    await draw()
+    model.cancel()
+    await draw()
+    XCTAssertEqual(fades, 2)
+
+    // Translate needs the LLM, so this fails without ever recording.
+    model.toggle(.translate)
+    await draw()
+    XCTAssertEqual(model.failureTitle, "LLM is off")
+    XCTAssertEqual(fades, 2)
   }
 
   func testTextThatCannotBeInsertedIsCopiedWithoutBlockingTheNextRecording() async throws {

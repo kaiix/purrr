@@ -9,6 +9,8 @@ final class TranscriptionPanelController {
   private var isPresented = false
   private var enableClicks: DispatchWorkItem?
   private static let openingKey = "Purrr.stripOpening"
+  private static let crossfadeKey = "Purrr.stripCrossfade"
+  private var windowServerBusyUntil: TimeInterval = 0
   private let readWindowServerVisibility: (NSWindow) -> Bool?
   private var lastVisibilityCheckAt: TimeInterval?
   private var didRetryMissingWindow = false
@@ -20,6 +22,7 @@ final class TranscriptionPanelController {
     hostingView.sizingOptions = []
     hostingView.safeAreaRegions = []
     self.init(contentView: hostingView)
+    hostingView.rootView.crossfade = { [weak self] in self?.crossfade() }
     // Pay for SwiftUI's first layout and drawing before either window is ordered in.
     panel.display()
     shadow.display()
@@ -78,11 +81,35 @@ final class TranscriptionPanelController {
   private func park() {
     enableClicks?.cancel()
     enableClicks = nil
+    // Do not flush the hidden state on its own: a recording that starts right away would then
+    // show the shadow's bare capsule while the strip still waits on the Window Server.
     panel.ignoresMouseEvents = true
     for window in [panel, shadow] {
       window.contentView?.layer?.removeAnimation(forKey: Self.openingKey)
+      window.contentView?.layer?.removeAnimation(forKey: Self.crossfadeKey)
       window.contentView?.alphaValue = 0
     }
+  }
+
+  // Turning the microphone on or off keeps the Window Server busy for a while, and each commit
+  // can then block for over 100 ms. A SwiftUI animation commits every frame, so it would
+  // stutter. This one needs a single commit and runs in the render server.
+  private func crossfade() {
+    guard let layer = panel.contentView?.layer else { return }
+    let now = CACurrentMediaTime()
+    let transition = CATransition()
+    transition.type = .fade
+    transition.duration = 0.12
+    transition.timingFunction = CAMediaTimingFunction(name: .easeOut)
+    if now < windowServerBusyUntil {
+      // The start time is fixed before the commit is sent. Without a head start, a commit that
+      // blocks would arrive after the fade is over, and the strip would jump.
+      transition.beginTime = layer.convertTime(now, from: nil) + 0.13
+      transition.fillMode = .backwards
+    }
+    layer.add(transition, forKey: Self.crossfadeKey)
+    // The first fade of a session accompanies the microphone turning off.
+    windowServerBusyUntil = max(windowServerBusyUntil, now + 0.9)
   }
 
   static func activeScreenIndex(
@@ -176,6 +203,7 @@ final class TranscriptionPanelController {
     if restoring || !shadow.isVisible || shadow.parent !== panel { shadow.attach(below: panel) }
     panel.contentView?.alphaValue = 1
     shadow.contentView?.alphaValue = 1
+    if opening { windowServerBusyUntil = CACurrentMediaTime() + 2.5 }
     if opening && !restoring && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
       animateOpening()
     }

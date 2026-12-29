@@ -17,6 +17,8 @@ enum TranscriptionBarLayout {
 
 struct TranscriptionBarView: View {
   @ObservedObject var model: AppModel
+  /// Fades from what the strip showed before to the state being drawn now.
+  var crossfade: @MainActor () -> Void = {}
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var isHovered = false
   @State private var wasIdle = true
@@ -26,26 +28,26 @@ struct TranscriptionBarView: View {
       switch model.phase {
       case .idle, .starting, .recording:
         // Keep the controls laid out while the noninteractive panel is parked.
-        recordingControls.transition(.asymmetric(insertion: .identity, removal: .opacity))
+        recordingControls
       case .recognizing, .processing, .delivering:
-        workingStatus.transition(.opacity)
+        workingStatus
       case .succeeded:
         resultStatus(
           symbol: model.successHasProblem ? "exclamationmark" : "checkmark",
           tint: model.successHasProblem ? .orange : .green, title: model.successTitle
         )
         .help(model.statusMessage)
-        .transition(.opacity)
       case .failed:
-        failureStatus.transition(.opacity)
+        failureStatus
       }
     }
-    .animation(
-      reduceMotion || wasIdle || model.phase == .idle || model.phase.canFinishRecording
-        ? nil : .easeOut(duration: 0.12), value: stateID
-    )
-    // A direct failure or retry must never crossfade from the parked recording controls.
-    .onChange(of: stateID) { wasIdle = model.phase == .idle }
+    .onChange(of: stateID) {
+      // A direct failure or retry must never crossfade from the parked recording controls.
+      if !reduceMotion && !wasIdle && model.phase != .idle && !model.phase.canFinishRecording {
+        crossfade()
+      }
+      wasIdle = model.phase == .idle
+    }
     .environment(\.colorScheme, .dark)
     .accessibilityHidden(model.phase == .idle)
     .onHover { hovering in
@@ -289,31 +291,65 @@ private struct VoiceWaveformView: View {
   }
 }
 
-private struct ProcessingIndicator: View {
+// Appears while the microphone is turning off, so it animates in the render server for the same
+// reason as the strip's crossfade.
+private struct ProcessingIndicator: NSViewRepresentable {
   let reduceMotion: Bool
 
-  @State private var isAnimating = false
-  private let heights: [CGFloat] = [5, 10, 7]
+  func makeNSView(context: Context) -> BarsView { BarsView() }
 
-  var body: some View {
-    HStack(spacing: 2) {
-      ForEach(heights.indices, id: \.self) { index in
-        Capsule(style: .continuous)
-          .fill(Color.white.opacity(0.72))
-          .frame(width: 2, height: isAnimating ? heights[index] : 4)
-          .animation(
-            reduceMotion
-              ? nil
-              : .easeInOut(duration: 0.52)
-                .repeatForever(autoreverses: true)
-                .delay(Double(index) * 0.11),
-            value: isAnimating
-          )
+  func updateNSView(_ view: BarsView, context: Context) { view.isAnimating = !reduceMotion }
+
+  func sizeThatFits(_ proposal: ProposedViewSize, nsView: BarsView, context: Context) -> CGSize? {
+    BarsView.size
+  }
+
+  final class BarsView: NSView {
+    static let size = CGSize(width: 10, height: 14)
+    private static let restingHeight: CGFloat = 4
+    private static let heights: [CGFloat] = [5, 10, 7]
+    private static let animationKey = "Purrr.processing"
+    private let bars = heights.map { _ in CALayer() }
+
+    var isAnimating = false {
+      didSet { if isAnimating != oldValue { updateAnimations() } }
+    }
+
+    init() {
+      super.init(frame: CGRect(origin: .zero, size: Self.size))
+      wantsLayer = true
+      for (index, bar) in bars.enumerated() {
+        bar.backgroundColor = NSColor.white.withAlphaComponent(0.72).cgColor
+        bar.cornerRadius = 1
+        bar.bounds.size = CGSize(width: 2, height: Self.restingHeight)
+        bar.position = CGPoint(x: 1 + CGFloat(index) * 4, y: Self.size.height / 2)
+        layer?.addSublayer(bar)
       }
     }
-    .frame(width: 10, height: 14)
-    .onAppear {
-      isAnimating = !reduceMotion
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    // Leaving a window drops its layers' animations.
+    override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      updateAnimations()
+    }
+
+    private func updateAnimations() {
+      for (index, bar) in bars.enumerated() {
+        bar.removeAnimation(forKey: Self.animationKey)
+        guard isAnimating, window != nil else { continue }
+        let animation = CABasicAnimation(keyPath: "bounds.size.height")
+        animation.fromValue = Self.restingHeight
+        animation.toValue = Self.heights[index]
+        animation.duration = 0.52
+        animation.autoreverses = true
+        animation.repeatCount = .infinity
+        animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        animation.beginTime = bar.convertTime(CACurrentMediaTime(), from: nil) + Double(index) * 0.11
+        bar.add(animation, forKey: Self.animationKey)
+      }
     }
   }
 }
