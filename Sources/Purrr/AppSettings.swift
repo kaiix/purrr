@@ -6,6 +6,7 @@ final class AppSettings: ObservableObject {
   private enum Key {
     static let llmEnabled = "llmEnabled"
     static let onScreenContextEnabled = "onScreenContextEnabled"
+    static let fitsExistingText = "fitsExistingText"
     static let baseURL = "llmBaseURL"
     static let model = "llmModel"
     static let reasoningEffort = "llmReasoningEffort"
@@ -45,6 +46,11 @@ final class AppSettings: ObservableObject {
 
   @Published var llmEnabled: Bool {
     didSet { defaults.set(llmEnabled, forKey: Key.llmEnabled) }
+  }
+
+  /// Sends the text around the cursor, so the result can be fitted into it (on by default).
+  @Published var fitsExistingText: Bool {
+    didSet { defaults.set(fitsExistingText, forKey: Key.fitsExistingText) }
   }
 
   /// Ephemeral spelling hints matched locally from the active destination window (on by default).
@@ -147,6 +153,7 @@ final class AppSettings: ObservableObject {
     llmEnabled = defaults.bool(forKey: Key.llmEnabled)
     onScreenContextEnabled =
       defaults.object(forKey: Key.onScreenContextEnabled) as? Bool ?? true
+    fitsExistingText = defaults.object(forKey: Key.fitsExistingText) as? Bool ?? true
     baseURL = defaults.string(forKey: Key.baseURL) ?? "https://api.openai.com/v1"
     self.apiKey = apiKey
     model = defaults.string(forKey: Key.model) ?? ""

@@ -7,6 +7,7 @@ struct LLMPromptEditorView: View {
   @Binding var translateInstructions: [AdditionalInstruction]
   @ObservedObject var vocabulary: VocabularyStore
   let onScreenContextEnabled: Bool
+  let fitsExistingText: Bool
   let targetLanguage: TranslationLanguage
   let llmState: LLMState
   let onOpenLLM: () -> Void
@@ -81,6 +82,12 @@ struct LLMPromptEditorView: View {
         detailRow("On-screen context", detail: onScreenContextStatus, action: "View Rules") {
           activeSheet = .guessRules
         }
+        detailRow(
+          "Text around the cursor",
+          detail: fitsExistingText ? "When the paragraph isn’t empty" : "Off", action: "View Rules"
+        ) {
+          activeSheet = .insertionRules
+        }
       }
 
       // The whole request, so it sits apart from the parts that make it up.
@@ -150,6 +157,8 @@ struct LLMPromptEditorView: View {
       vocabularyMishearings: llmAvailable ? vocabulary.processingMishearings : [:],
       contextTerms: llmAvailable && onScreenContextEnabled
         ? [ContextTerm(heard: "AllDay app", guess: "AllDayApp.swift")] : [],
+      insertionPoint: llmAvailable && fitsExistingText
+        ? InsertionPoint(before: "Thanks for waiting.", after: "") : nil,
       dictateInstructions: dictateInstructions, translateInstructions: translateInstructions)
     return try? TextProcessingPrompt.make(
       mode: mode, transcript: "Please open the AllDay app on my Mac.",
@@ -161,6 +170,7 @@ private struct PromptDetailsView: View {
   enum Kind: Identifiable {
     case vocabularyRules
     case guessRules
+    case insertionRules
     case fullPrompt
 
     var id: Self { self }
@@ -177,6 +187,7 @@ private struct PromptDetailsView: View {
     switch kind {
     case .vocabularyRules: "Vocabulary Rules"
     case .guessRules: "On-Screen Context Rules"
+    case .insertionRules: "Text Around the Cursor Rules"
     case .fullPrompt: "Full \(mode.title) Prompt"
     }
   }
@@ -203,6 +214,8 @@ private struct PromptDetailsView: View {
               "\(mode.title) rules",
               TextProcessingPrompt.instructionsForGuesses(
                 mode: mode, targetLanguage: targetLanguage))
+          case .insertionRules:
+            block("\(mode.title) rules", TextProcessingPrompt.insertionRules)
           case .fullPrompt:
             if let prompt {
               if prompt.isPassthrough {

@@ -10,6 +10,7 @@ struct LLMConfiguration {
   var vocabulary: [String] = []
   var vocabularyMishearings: [String: [String]] = [:]
   var contextTerms: [ContextTerm] = []
+  var insertionPoint: InsertionPoint?
   var dictateInstructions: [AdditionalInstruction] = []
   var translateInstructions: [AdditionalInstruction] = []
 
@@ -135,17 +136,18 @@ final class OpenAICompatibleTextProcessor: TextProcessor {
     let reply = try await completeRequest(
       systemInstructions: prompt.systemInstructions, userPayload: prompt.userPayload,
       configuration: configuration)
-    guard !prompt.guesses.isEmpty else { return reply }
-    if let text = prompt.finishedText(from: reply).map(Self.cleanOutput),
-      !text.isEmpty
-    {
-      return text
+    guard prompt.expectsJSON else { return reply }
+    if let text = prompt.finishedText(from: reply) {
+      let cleaned = Self.cleanOutput(text)
+      // Spaces at the ends are part of the fit.
+      if !cleaned.isEmpty { return prompt.insertionPoint == nil ? cleaned : text }
     }
-    // Hints are optional. Never paste an unreadable reply; process the text without them.
-    var withoutHints = configuration
-    withoutHints.contextTerms = []
+    // Guesses and fitting are optional. Never paste an unreadable reply; do without them.
+    var plain = configuration
+    plain.contextTerms = []
+    plain.insertionPoint = nil
     return try await process(
-      transcript, mode: mode, targetLanguage: targetLanguage, configuration: withoutHints)
+      transcript, mode: mode, targetLanguage: targetLanguage, configuration: plain)
   }
 
   func validate(configuration: LLMConfiguration) async throws {

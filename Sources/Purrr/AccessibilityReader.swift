@@ -479,6 +479,34 @@ enum AccessibilityReader {
     return nil
   }
 
+  /// The text on both sides of the cursor or selection, up to `limit` UTF-16 units each.
+  static func textAroundSelection(
+    of element: AXUIElement, limit: Int
+  ) -> (before: String, after: String)? {
+    guard let selection = rangeAttribute(element, kAXSelectedTextRangeAttribute as String),
+      selection.location >= 0, selection.length >= 0
+    else { return nil }
+    let start = max(0, selection.location - limit)
+    let end = selection.location + selection.length
+
+    if let count = integerAttribute(element, kAXNumberOfCharactersAttribute as String),
+      end <= count,
+      let before = start == selection.location
+        ? "" : text(of: element, in: CFRange(location: start, length: selection.location - start)),
+      let after = end == count
+        ? "" : text(of: element, in: CFRange(location: end, length: min(limit, count - end)))
+    {
+      return (before, after)
+    }
+    guard let value = attribute(element, kAXValueAttribute as String) as? String else { return nil }
+    let string = value as NSString
+    guard end <= string.length else { return nil }
+    return (
+      string.substring(with: NSRange(location: start, length: selection.location - start)),
+      string.substring(with: NSRange(location: end, length: min(limit, string.length - end)))
+    )
+  }
+
   /// Prefers `kAXVisibleCharacterRangeAttribute` so only onscreen characters are copied from long
   /// terminals or documents, falling back to a bounded tail slice.
   static func visibleOrTailTextValue(

@@ -38,6 +38,7 @@ struct SettingsView: View {
           translateInstructions: $settings.translateInstructions,
           vocabulary: model.vocabulary,
           onScreenContextEnabled: settings.onScreenContextEnabled,
+          fitsExistingText: settings.fitsExistingText,
           targetLanguage: settings.targetLanguage,
           llmState: llmState, onOpenLLM: { model.settingsTab = .llm })
       case .vocabulary:
@@ -75,7 +76,7 @@ struct SettingsView: View {
     let preferred: CGFloat =
       switch model.settingsTab {
       case .general: 592
-      case .llm: 464
+      case .llm: 516
       case .prompts: 720
       case .vocabulary: 630
       }
@@ -218,6 +219,11 @@ struct SettingsView: View {
           StatusLabel("Finish setup below.", symbol: "exclamationmark.circle.fill", tint: .orange)
             .font(.callout)
         }
+        Toggle(isOn: $settings.fitsExistingText) {
+          Text("Fit text into what’s already there")
+          Text("Sends up to 300 characters around the cursor to your LLM.")
+        }
+        .disabled(!settings.llmEnabled)
       }
 
       Section("OpenAI-compatible API") {

@@ -904,6 +904,14 @@ final class AppModel: ObservableObject {
     guard sessionID == currentSessionID else { return }
     var configuration = baseConfiguration
     configuration.contextTerms = contextTerms
+    if settings.fitsExistingText, settings.isLLMConfigured,
+      mode == .translate || settings.llmEnabled,
+      pendingRetryID == nil, let destination
+    {
+      // Read as late as possible, because the cursor can move while the user speaks.
+      configuration.insertionPoint = await screenContextCapture.insertionPoint(for: destination)
+      guard sessionID == currentSessionID else { return }
+    }
     var output = transcript
     var usedFallback = false
     var fallbackMessage: String?
@@ -962,11 +970,14 @@ final class AppModel: ObservableObject {
 
     destinationRecoveryTask?.cancel()
     phase = .delivering
+    // Spaces that join the text to its surroundings are not part of what the user said.
+    let insertedText = output
+    output = output.trimmingCharacters(in: .whitespacesAndNewlines)
     let preparedObservation = submittedTextObserver.prepare(
       destination: destination,
       processedText: output
     )
-    let deliveryResult = delivery.deliver(output, to: destination)
+    let deliveryResult = delivery.deliver(insertedText, to: destination)
     let historyID = UUID()
     let isObservingSubmission: Bool
     if case .pasted = deliveryResult, let preparedObservation {

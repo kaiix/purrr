@@ -488,7 +488,21 @@ final class ScreenContextTests: XCTestCase {
     XCTAssertEqual(capture.callCount, 1)
     XCTAssertEqual(processor.receivedContextTerms.last, [])
 
+    // Fitting into existing text has its own switch. The joining space is inserted, but is not
+    // part of what the user said.
+    XCTAssertEqual(processor.receivedInsertionPoints.last??.before, "Existing text.")
+    processor.reply = " Next sentence."
+    try await runDictation("next sentence")
+    XCTAssertEqual(pasteboard.string(forType: .string), " Next sentence.")
+    XCTAssertEqual(model.history.entries.first?.processedText, "Next sentence.")
+    processor.reply = nil
+    settings.fitsExistingText = false
+    XCTAssertFalse(AppSettings(defaults: defaults, apiKey: "test-key").fitsExistingText)
+    try await runDictation("next sentence")
+    XCTAssertEqual(processor.receivedInsertionPoints.last, .some(nil))
+
     // Re-enable for remaining checks.
+    settings.fitsExistingText = true
     settings.onScreenContextEnabled = true
 
     // 3) Slow capture exceeding grace timeout does not stall processing and omits contextTerms.
@@ -535,6 +549,7 @@ final class ScreenContextTests: XCTestCase {
       try await Task.sleep(for: .milliseconds(10))
     }
     XCTAssertEqual(capture.callCount, countBeforeRetry)
+    XCTAssertEqual(processor.receivedInsertionPoints.last, .some(nil))
     XCTAssertEqual(processor.receivedContextTerms.last, [])
   }
 }
@@ -567,6 +582,10 @@ private final class StubScreenContextCapture: ScreenContextCapturing, @unchecked
     set { state.withLock { $0.delay = newValue } }
   }
 
+  func insertionPoint(for destination: CapturedDestination) async -> InsertionPoint? {
+    InsertionPoint(before: "Existing text.", after: "")
+  }
+
   func capture(for destination: CapturedDestination) async -> ScreenContextCaptureOutcome {
     let delay = state.withLock { state -> TimeInterval in
       state.calls += 1
@@ -583,17 +602,21 @@ private final class StubScreenContextCapture: ScreenContextCapturing, @unchecked
 
 private final class RecordingTextProcessor: TextProcessor {
   var receivedContextTerms: [[String]] = []
+  var receivedInsertionPoints: [InsertionPoint?] = []
+  var reply: String?
 
   func dictate(_ transcript: String, configuration: LLMConfiguration) async throws -> String {
     receivedContextTerms.append(configuration.contextTerms.map(\.guess))
-    return transcript
+    receivedInsertionPoints.append(configuration.insertionPoint)
+    return reply ?? transcript
   }
 
   func translate(
     _ transcript: String, targetLanguage: TranslationLanguage, configuration: LLMConfiguration
   ) async throws -> String {
     receivedContextTerms.append(configuration.contextTerms.map(\.guess))
-    return transcript
+    receivedInsertionPoints.append(configuration.insertionPoint)
+    return reply ?? transcript
   }
 
   func validate(configuration: LLMConfiguration) async throws {}

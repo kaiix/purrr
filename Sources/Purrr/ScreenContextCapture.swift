@@ -26,6 +26,8 @@ enum ScreenContextCaptureOutcome: Sendable, Equatable {
 
 protocol ScreenContextCapturing: Sendable {
   func capture(for destination: CapturedDestination) async -> ScreenContextCaptureOutcome
+  /// Reads the text around the cursor, or returns `nil` when it is unavailable or off limits.
+  func insertionPoint(for destination: CapturedDestination) async -> InsertionPoint?
 }
 
 private struct SendableAXElement: @unchecked Sendable {
@@ -49,6 +51,7 @@ final class ScreenContextCapture: ScreenContextCapturing {
   private static let maximumTextAreaCharacters = 12_000
   private static let maximumTailCharacters = 8_000
   private static let maximumChildrenPerNode = 150
+  private static let maximumInsertionPointCharacters = 2_000
 
   static let sensitiveBundleIdentifiers: Set<String> = [
     "com.1password.1password", "com.agilebits.onepassword7", "com.bitwarden.desktop",
@@ -151,6 +154,41 @@ final class ScreenContextCapture: ScreenContextCapturing {
       }
       pending?.resume(returning: .unavailable)
     }
+  }
+
+  func insertionPoint(for destination: CapturedDestination) async -> InsertionPoint? {
+    // The cursor of a terminal does not say where a command line starts or ends.
+    guard AXIsProcessTrusted(),
+      destination.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+      !Self.isSensitiveApplication(bundleIdentifier: destination.bundleIdentifier),
+      !TerminalApplication.matches(destination.bundleIdentifier),
+      let focusedElement = destination.focusedElement.map(SendableAXElement.init)
+    else { return nil }
+    return await withCheckedContinuation { continuation in
+      Self.queue.async {
+        continuation.resume(returning: Self.insertionPoint(in: focusedElement.value))
+      }
+    }
+  }
+
+  private static func insertionPoint(in element: AXUIElement) -> InsertionPoint? {
+    applyTimeout(to: element)
+    defer { AXUIElementSetMessagingTimeout(element, 0) }
+    guard !IsSecureEventInputEnabled(), !isSecureTextField(element) else { return nil }
+    if let window = AccessibilityReader.elementAttribute(element, kAXWindowAttribute as String) {
+      applyTimeout(to: window)
+      let title = AccessibilityReader.stringAttribute(window, kAXTitleAttribute as String)
+      if isPrivateBrowsingTitle(title) { return nil }
+    }
+    guard
+      let text = AccessibilityReader.textAroundSelection(
+        of: element, limit: maximumInsertionPointCharacters)
+    else { return nil }
+    // Some apps report the placeholder of an empty field as its text.
+    let placeholder = AccessibilityReader.stringAttribute(
+      element, kAXPlaceholderValueAttribute as String)
+    if let placeholder, !placeholder.isEmpty, text.before + text.after == placeholder { return nil }
+    return InsertionPoint(before: text.before, after: text.after)
   }
 
   private static func captureSynchronously(
