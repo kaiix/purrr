@@ -9,7 +9,7 @@ struct LLMConfiguration {
   var reasoningEffort: ReasoningEffort = .default
   var vocabulary: [String] = []
   var vocabularyMishearings: [String: [String]] = [:]
-  var contextTerms: [String] = []
+  var contextTerms: [ContextTerm] = []
   var dictateInstructions: [AdditionalInstruction] = []
   var translateInstructions: [AdditionalInstruction] = []
 
@@ -112,13 +112,7 @@ final class OpenAICompatibleTextProcessor: TextProcessor {
   }
 
   func dictate(_ transcript: String, configuration: LLMConfiguration) async throws -> String {
-    let prompt = try TextProcessingPrompt.make(
-      mode: .dictate, transcript: transcript, configuration: configuration
-    )
-    if prompt.isPassthrough { return transcript }
-    return try await completeRequest(
-      systemInstructions: prompt.systemInstructions, userPayload: prompt.userPayload,
-      configuration: configuration)
+    try await process(transcript, mode: .dictate, configuration: configuration)
   }
 
   func translate(
@@ -126,12 +120,32 @@ final class OpenAICompatibleTextProcessor: TextProcessor {
     targetLanguage: TranslationLanguage,
     configuration: LLMConfiguration
   ) async throws -> String {
+    try await process(
+      transcript, mode: .translate, targetLanguage: targetLanguage, configuration: configuration)
+  }
+
+  private func process(
+    _ transcript: String, mode: SessionMode, targetLanguage: TranslationLanguage = .english,
+    configuration: LLMConfiguration
+  ) async throws -> String {
     let prompt = try TextProcessingPrompt.make(
-      mode: .translate, transcript: transcript, configuration: configuration,
+      mode: mode, transcript: transcript, configuration: configuration,
       targetLanguage: targetLanguage)
-    return try await completeRequest(
+    if prompt.isPassthrough { return transcript }
+    let reply = try await completeRequest(
       systemInstructions: prompt.systemInstructions, userPayload: prompt.userPayload,
       configuration: configuration)
+    guard !prompt.guesses.isEmpty else { return reply }
+    if let text = prompt.finishedText(from: reply).map(Self.cleanOutput),
+      !text.isEmpty
+    {
+      return text
+    }
+    // Hints are optional. Never paste an unreadable reply; process the text without them.
+    var withoutHints = configuration
+    withoutHints.contextTerms = []
+    return try await process(
+      transcript, mode: mode, targetLanguage: targetLanguage, configuration: withoutHints)
   }
 
   func validate(configuration: LLMConfiguration) async throws {

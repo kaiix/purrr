@@ -1,39 +1,24 @@
 import Foundation
 import os
 
+/// A possible correction: a transcript passage and the on-screen text it resembles. The LLM
+/// decides from the whole text whether the speaker really said the guess.
+struct ContextTerm: Equatable, Sendable {
+  let heard: String
+  let guess: String
+}
+
 /// Locally scrubs sensitive content from an in-memory window snapshot and selects only
 /// the small shortlist of terms that phonetically or orthographically match the transcript.
+/// This is candidate retrieval; it does not judge whether a correction makes sense.
 enum ScreenContextMatcher {
   static let maximumTerms = 12
   static let maximumTermLength = 48
+  private static let maximumHeardLength = 120
   static let defaultTimeBudgetSeconds: TimeInterval = 0.08
   private static let maximumPreparedCharacters = 16_000
   private static let maximumScreenHanCharacters = 4_000
   private static let maximumTranscriptHanCharacters = 300
-
-  private static let chineseStopwords: Set<String> = [
-    "好的", "一下", "这个", "那个", "没有", "可以", "已经", "应该", "然后", "因为", "所以", "但是",
-    "如果", "就是", "不是", "我们", "你们", "他们", "自己", "什么", "怎么", "为什么", "现在",
-    "刚才", "待会", "看看", "收到", "没问题", "谢谢", "你好", "请问", "知道", "觉得", "可能",
-    "需要", "使用", "进行", "通过", "关于", "或者", "以及", "还是", "而且", "比较", "非常",
-    "今天", "明天", "昨天", "时候", "地方", "东西", "问题", "工作", "时间", "这里", "那里",
-  ]
-
-  private static let chineseParticles: Set<Character> = [
-    "的", "了", "在", "是", "和", "我", "你", "他", "她", "它", "这", "那", "有", "不", "也", "都",
-    "就", "把", "被", "给", "到", "里", "上", "下", "刚", "用", "看", "聊", "说", "问", "来", "去",
-    "吗", "呢", "吧", "啊", "一", "已", "几", "很", "最", "更", "再", "又", "还", "从", "对", "跟",
-    "比", "让", "使",
-  ]
-
-  private static let englishStopwords: Set<String> = [
-    "the", "and", "for", "that", "this", "with", "from", "have", "will", "your", "about", "there",
-    "their", "would", "could", "should", "what", "when", "where", "which", "while", "into",
-    "after", "before", "being", "other", "than", "then", "them", "these", "those", "some", "more",
-    "only", "just", "also", "very", "here", "make", "like", "time", "func", "return", "import",
-    "struct", "class", "enum", "private", "public", "static", "guard", "else", "true", "false",
-    "const", "async", "await", "throws", "string", "bool", "void", "null", "none", "file", "line",
-  ]
 
   private static let secretPrefixes = [
     "sk-", "sk_", "pk-", "pk_", "rk-", "rk_", "whsec_", "shpat_", "ghp_", "gho_", "ghu_", "ghs_",
@@ -94,22 +79,24 @@ enum ScreenContextMatcher {
 
   /// Sanitizes, deduplicates (case-insensitively), excludes saved vocabulary, and caps terms.
   static func sanitizeTerms(
-    _ terms: [String],
+    _ terms: [ContextTerm],
     excluding vocabulary: [String] = [],
     limit: Int = maximumTerms
-  ) -> [String] {
+  ) -> [ContextTerm] {
     guard limit > 0 else { return [] }
     let excluded = Set(
       vocabulary.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
         .filter { !$0.isEmpty }
     )
     var seen = Set<String>()
-    var result: [String] = []
-    for raw in terms {
-      guard let cleaned = normalizedTerm(raw), !excluded.contains(cleaned.lowercased()),
+    var result: [ContextTerm] = []
+    for candidate in terms {
+      guard let cleaned = normalizedTerm(candidate.guess),
+        let heard = normalizedTerm(candidate.heard, maximumLength: maximumHeardLength),
+        !excluded.contains(cleaned.lowercased()),
         seen.insert(cleaned.lowercased()).inserted
       else { continue }
-      result.append(cleaned)
+      result.append(ContextTerm(heard: heard, guess: cleaned))
       if result.count >= limit { break }
     }
     return result
@@ -122,7 +109,7 @@ enum ScreenContextMatcher {
     limit: Int = maximumTerms,
     timeBudget: TimeInterval = defaultTimeBudgetSeconds,
     now: () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent
-  ) -> [String] {
+  ) -> [ContextTerm] {
     guard limit > 0 else { return [] }
     let deadline = now() + timeBudget
     func hasBudget() -> Bool { now() < deadline }
@@ -140,16 +127,22 @@ enum ScreenContextMatcher {
         .filter { !$0.isEmpty }
     )
 
-    var scoredByKey: [String: (term: String, score: Double)] = [:]
-    func record(_ term: String, _ score: Double) {
+    var scoredByKey: [String: (term: String, heard: String, score: Double)] = [:]
+    func record(_ term: String, _ heard: String, _ score: Double) {
       guard let cleaned = normalizedTerm(term) else { return }
       let key = cleaned.lowercased()
       guard !excludedLowercased.contains(key) else { return }
       if let existing = scoredByKey[key] {
         if existing.score > score { return }
-        if existing.score == score && !prefersTermVariant(cleaned, over: existing.term) { return }
+        if existing.score == score {
+          // Prefer the longest passage, so replacing it leaves no spoken remainder behind.
+          let isPreferred =
+            cleaned == existing.term
+            ? heard.count > existing.heard.count : prefersTermVariant(cleaned, over: existing.term)
+          if !isPreferred { return }
+        }
       }
-      scoredByKey[key] = (cleaned, score)
+      scoredByKey[key] = (cleaned, heard, score)
     }
 
     // Run cheap Latin matching first and keep any matches already found if the budget expires.
@@ -175,12 +168,14 @@ enum ScreenContextMatcher {
         return cmp != .orderedSame ? cmp == .orderedAscending : lhs.term < rhs.term
       }
       .prefix(limit)
-      .map(\.term)
+      .map { ContextTerm(heard: $0.heard, guess: $0.term) }
   }
 
-  private static func normalizedTerm(_ raw: String) -> String? {
+  private static func normalizedTerm(
+    _ raw: String, maximumLength: Int = maximumTermLength
+  ) -> String? {
     let cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !cleaned.isEmpty, cleaned.count <= maximumTermLength,
+    guard !cleaned.isEmpty, cleaned.count <= maximumLength,
       !cleaned.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
     else { return nil }
     return cleaned
@@ -338,6 +333,7 @@ enum ScreenContextMatcher {
 
   private struct HanMatch {
     let text: String
+    let heard: String
     let runIndex: Int
     let diffPositions: Set<Int>
     let score: Double
@@ -347,7 +343,7 @@ enum ScreenContextMatcher {
     screenText: String,
     transcript: String,
     hasBudget: () -> Bool,
-    record: (String, Double) -> Void
+    record: (_ term: String, _ heard: String, _ score: Double) -> Void
   ) {
     let screenRuns = extractHanRuns(screenText, characterCap: maximumScreenHanCharacters)
     let transcriptRuns = extractHanRuns(transcript, characterCap: maximumTranscriptHanCharacters)
@@ -362,7 +358,7 @@ enum ScreenContextMatcher {
       for length in 2...min(4, pairs.count) {
         for start in 0...(pairs.count - length) {
           let sub = String(pairs[start..<(start + length)].map(\.char))
-          guard !chineseStopwords.contains(sub), !transcript.contains(sub) else { continue }
+          guard !transcript.contains(sub) else { continue }
           let pinyins = pairs[start..<(start + length)].map(\.pinyin)
           guard pinyins.allSatisfy({ !$0.isEmpty }) else { continue }
           let fuzzy = pinyins.map(fuzzyPinyin)
@@ -385,7 +381,6 @@ enum ScreenContextMatcher {
         for start in 0...(pairs.count - length) {
           guard hasBudget() else { break transcriptLoop }
           let sub = String(pairs[start..<(start + length)].map(\.char))
-          guard !chineseStopwords.contains(sub) else { continue }
           let pinyins = pairs[start..<(start + length)].map(\.pinyin)
           guard pinyins.allSatisfy({ !$0.isEmpty }) else { continue }
           let fuzzy = pinyins.map(fuzzyPinyin)
@@ -400,12 +395,6 @@ enum ScreenContextMatcher {
             guard candidate.text != sub else { continue }
             let candChars = Array(candidate.text)
             guard isTightDifferenceWindow(subChars, candChars) else { continue }
-            if length == 2
-              && (sub.contains(where: chineseParticles.contains)
-                || candidate.text.contains(where: chineseParticles.contains))
-            {
-              continue
-            }
 
             let diffPositions = Set(
               (0..<length).compactMap { subChars[$0] != candChars[$0] ? candidate.start + $0 : nil }
@@ -416,12 +405,14 @@ enum ScreenContextMatcher {
             if candidate.fuzzyJoined == joined {
               matches.append(
                 HanMatch(
-                  text: candidate.text, runIndex: candidate.runIndex, diffPositions: diffPositions,
+                  text: candidate.text, heard: sub, runIndex: candidate.runIndex,
+                  diffPositions: diffPositions,
                   score: 0.90 + Double(length) * 0.06 + diffBonus))
             } else if isNearHomophone(fuzzy, candidate.pinyins, length: length) {
               matches.append(
                 HanMatch(
-                  text: candidate.text, runIndex: candidate.runIndex, diffPositions: diffPositions,
+                  text: candidate.text, heard: sub, runIndex: candidate.runIndex,
+                  diffPositions: diffPositions,
                   score: 0.80 + Double(length) * 0.05 + diffBonus))
             }
           }
@@ -440,7 +431,7 @@ enum ScreenContextMatcher {
     }) {
       if match.diffPositions.isSubset(of: coveredByRun[match.runIndex] ?? []) { continue }
       coveredByRun[match.runIndex, default: []].formUnion(match.diffPositions)
-      record(match.text, match.score)
+      record(match.text, match.heard, match.score)
     }
   }
 
@@ -479,7 +470,11 @@ enum ScreenContextMatcher {
     let compact: String
     let compactStem: String
     let skeleton: String
-    let subtokens: [String]
+    /// The sound of the whole name. A Chinese transliteration also says an ending like `-es`.
+    let unstemmedSkeleton: String
+    /// Recognizers already know ordinary words, so approximate matches to them are usually wrong
+    /// and can change the meaning (`up commits` sounds like `uncommitted`).
+    let isOrdinaryWord: Bool
   }
 
   private static func buildLatinIndex(from screenText: String) -> [LatinEntry] {
@@ -491,8 +486,7 @@ enum ScreenContextMatcher {
 
     func appendCandidate(_ raw: String) {
       let trimmed = raw.trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?()[]{}<>\"'`/"))
-      guard !isSensitiveOrNoisyToken(trimmed), !englishStopwords.contains(trimmed.lowercased()),
-        seen.insert(trimmed).inserted
+      guard !isSensitiveOrNoisyToken(trimmed), seen.insert(trimmed).inserted
       else { return }
       tokens.append(trimmed)
     }
@@ -523,7 +517,8 @@ enum ScreenContextMatcher {
       return LatinEntry(
         original: token, compact: compact, compactStem: compactStem,
         skeleton: phoneticSkeleton(stemmedInput, isPinyin: false),
-        subtokens: parts.filter { $0.count >= 3 })
+        unstemmedSkeleton: phoneticSkeleton(compactStem, isPinyin: false),
+        isOrdinaryWord: OrdinaryEnglishWords.contains(token))
     }
   }
 
@@ -531,52 +526,76 @@ enum ScreenContextMatcher {
     entries: [LatinEntry],
     transcript: String,
     hasBudget: () -> Bool,
-    record: (String, Double) -> Void
+    record: (_ term: String, _ heard: String, _ score: Double) -> Void
   ) {
     guard !entries.isEmpty else { return }
 
     var byExactKey: [String: [LatinEntry]] = [:]
-    var subtokenFrequency: [String: Int] = [:]
     for entry in entries {
       byExactKey[entry.compact, default: []].append(entry)
       if entry.compactStem != entry.compact {
         byExactKey[entry.compactStem, default: []].append(entry)
       }
-      for subtoken in Set(entry.subtokens) { subtokenFrequency[subtoken, default: 0] += 1 }
     }
 
     let ns = transcript as NSString
     let words = Array(
       transcriptLatinWordRegex.matches(
         in: transcript, range: NSRange(location: 0, length: ns.length)
-      ).prefix(200).map { ns.substring(with: $0.range) }
+      ).prefix(200).map { (text: ns.substring(with: $0.range), range: $0.range) }
     )
     guard !words.isEmpty else { return }
 
     struct TranscriptSpan {
       let raw: String
+      let heard: String
       let compact: String
       let dotNormalizedCompact: String
       let skeleton: String
-      let wordCount: Int
+      let words: [String]
+      var wordCount: Int { words.count }
+    }
+
+    func spokenSkeleton(_ words: some Sequence<String>, fallback: String) -> String {
+      let stemmed = words.flatMap(splitIdentifierParts).map(inflectionStem).joined()
+      return phoneticSkeleton(stemmed.isEmpty ? fallback : stemmed, isPinyin: false)
+    }
+
+    // True when the words left after dropping the first or last one are already about as close
+    // to the entry, so the span only matched by absorbing an unrelated neighboring word.
+    func absorbsNeighbor(_ span: TranscriptSpan, _ entry: LatinEntry, maxDist: Int) -> Bool {
+      guard span.wordCount > 1 else { return false }
+      return [span.words.dropFirst(), span.words.dropLast()].contains { rest in
+        levenshtein(spokenSkeleton(rest, fallback: ""), entry.skeleton, maxDist: maxDist) <= maxDist
+      }
     }
 
     var spans: [TranscriptSpan] = []
     for start in 0..<words.count {
       for length in 1...min(5, words.count - start) {
-        let slice = words[start..<(start + length)]
+        if length > 1 {
+          // Punctuation or other text between two words means they are not one spoken term.
+          let previousEnd = NSMaxRange(words[start + length - 2].range)
+          let gap = NSRange(
+            location: previousEnd, length: words[start + length - 1].range.location - previousEnd)
+          guard ns.substring(with: gap).allSatisfy({ $0 == " " || $0 == "-" }) else { break }
+        }
+        let slice = words[start..<(start + length)].map(\.text)
+        let range = NSUnionRange(words[start].range, words[start + length - 1].range)
         let raw = slice.joined(separator: " ")
         let compact = raw.lowercased().filter { $0.isLetter || $0.isNumber }
-        guard compact.count >= 2, !englishStopwords.contains(compact) else { continue }
-        let dotJoined = slice.filter { $0.lowercased() != "dot" }.joined()
-          .lowercased().filter { $0.isLetter || $0.isNumber }
-        let stemmedWords = slice.flatMap(splitIdentifierParts).map(inflectionStem).joined()
+        guard compact.count >= 2 else { continue }
+        // Only a "dot" between words is part of a spoken filename.
+        let isDotted = slice.first?.lowercased() != "dot" && slice.last?.lowercased() != "dot"
+        let dotJoined =
+          isDotted
+          ? slice.filter { $0.lowercased() != "dot" }.joined()
+            .lowercased().filter { $0.isLetter || $0.isNumber } : compact
         spans.append(
           TranscriptSpan(
-            raw: raw, compact: compact, dotNormalizedCompact: dotJoined,
-            skeleton: phoneticSkeleton(
-              stemmedWords.isEmpty ? compact : stemmedWords, isPinyin: false),
-            wordCount: length))
+            raw: raw, heard: ns.substring(with: range), compact: compact,
+            dotNormalizedCompact: dotJoined,
+            skeleton: spokenSkeleton(slice, fallback: compact), words: slice))
       }
     }
 
@@ -600,30 +619,20 @@ enum ScreenContextMatcher {
               && identifierShapeRank(entry.original) > identifierShapeRank(span.raw)
           else { continue }
         }
-        record(entry.original, 1.35)
+        record(entry.original, span.heard, 1.35)
       }
     }
 
-    // Pass 2 (budgeted): prefix, distinctive sub-token, and fuzzy phonetic matching.
+    // Pass 2 (budgeted): fuzzy phonetic matching of whole names. Part of a name is not evidence
+    // for the longer name.
+    let distinctiveEntries = entries.filter { !$0.isOrdinaryWord }
     for span in spans {
       guard hasBudget() else { return }
-      for entry in entries {
+      for entry in distinctiveEntries {
         if span.compact == entry.compact || span.compact == entry.compactStem
           || (span.dotNormalizedCompact != span.compact
             && span.dotNormalizedCompact == entry.compact)
         {
-          continue
-        }
-
-        if span.compact.count >= 6 && entry.compactStem.hasPrefix(span.compact) {
-          record(entry.original, 0.95)
-          continue
-        }
-
-        if span.wordCount == 1, span.compact.count >= 5, !englishStopwords.contains(span.compact),
-          entry.subtokens.contains(span.compact), (subtokenFrequency[span.compact] ?? 0) <= 2
-        {
-          record(entry.original, 0.78)
           continue
         }
 
@@ -637,8 +646,8 @@ enum ScreenContextMatcher {
         let dist = levenshtein(span.skeleton, entry.skeleton, maxDist: maxDist)
         if dist <= maxDist {
           let ratio = 1.0 - Double(dist) / Double(max(span.skeleton.count, entry.skeleton.count))
-          if ratio >= 0.72 {
-            record(entry.original, 0.85 + ratio * 0.15)
+          if ratio >= 0.72 && (dist == 0 || !absorbsNeighbor(span, entry, maxDist: maxDist)) {
+            record(entry.original, span.heard, 0.85 + ratio * 0.15)
           }
         }
       }
@@ -651,10 +660,13 @@ enum ScreenContextMatcher {
     entries: [LatinEntry],
     transcript: String,
     hasBudget: () -> Bool,
-    record: (String, Double) -> Void
+    record: (_ term: String, _ heard: String, _ score: Double) -> Void
   ) {
     let runs = extractHanRuns(transcript, characterCap: maximumTranscriptHanCharacters)
-    guard !entries.isEmpty, !runs.isEmpty else { return }
+    let distinctiveEntries = entries.filter {
+      !$0.isOrdinaryWord && $0.unstemmedSkeleton.count >= 5
+    }
+    guard !distinctiveEntries.isEmpty, !runs.isEmpty else { return }
 
     for run in runs {
       guard hasBudget() else { return }
@@ -664,22 +676,21 @@ enum ScreenContextMatcher {
         for start in 0...(pairs.count - length) {
           guard hasBudget() else { return }
           let sub = String(pairs[start..<(start + length)].map(\.char))
-          guard !chineseStopwords.contains(sub) else { continue }
-          if length <= 3 && sub.contains(where: chineseParticles.contains) { continue }
 
           let pySkeleton = phoneticSkeleton(
             pairs[start..<(start + length)].map(\.pinyin).joined(), isPinyin: true)
           guard pySkeleton.count >= 5 else { continue }
 
-          for entry in entries where entry.skeleton.count >= 5 {
-            let maxLen = max(pySkeleton.count, entry.skeleton.count)
-            guard Double(min(pySkeleton.count, entry.skeleton.count)) / Double(maxLen) >= 0.65
+          for entry in distinctiveEntries {
+            let maxLen = max(pySkeleton.count, entry.unstemmedSkeleton.count)
+            guard
+              Double(min(pySkeleton.count, entry.unstemmedSkeleton.count)) / Double(maxLen) >= 0.65
             else { continue }
-            let maxDist = entry.skeleton.count >= 8 ? 3 : 2
-            let dist = levenshtein(pySkeleton, entry.skeleton, maxDist: maxDist)
+            let maxDist = entry.unstemmedSkeleton.count >= 8 ? 3 : 2
+            let dist = levenshtein(pySkeleton, entry.unstemmedSkeleton, maxDist: maxDist)
             let similarity = 1.0 - Double(dist) / Double(maxLen)
             if dist <= maxDist && similarity >= 0.66 {
-              record(entry.original, 0.80 + similarity * 0.2)
+              record(entry.original, sub, 0.80 + similarity * 0.2)
             }
           }
         }

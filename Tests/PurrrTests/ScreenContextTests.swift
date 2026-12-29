@@ -20,14 +20,14 @@ final class ScreenContextTests: XCTestCase {
 
   func testOrdinarySpeechAndAlreadyCorrectTermsEmitNothing() {
     XCTAssertEqual(
-      ScreenContextMatcher.match(
+      matchedTerms(
         snapshot: denseSlackAndTerminalSnapshot,
         transcript: "好的，没问题，我待会看看。"
       ),
       []
     )
     XCTAssertEqual(
-      ScreenContextMatcher.match(
+      matchedTerms(
         snapshot: denseSlackAndTerminalSnapshot,
         transcript: "我在 WezTerm 里改了 Supabase 配置。"
       ),
@@ -39,7 +39,7 @@ final class ScreenContextTests: XCTestCase {
       isTerminal: false
     )
     XCTAssertEqual(
-      ScreenContextMatcher.match(
+      matchedTerms(
         snapshot: commonEnglishScreen,
         transcript: "开始检查报告和配置，看看结果。"
       ),
@@ -47,8 +47,64 @@ final class ScreenContextTests: XCTestCase {
     )
   }
 
+  func testSimilarSoundingOrdinaryWordsAreNeverSuggested() {
+    // Regression: "up commits" sounds like `uncommitted`, and the hint turned this sentence into
+    // "Clean up uncommitted commits and push."
+    let screen = ScreenContextSnapshot(
+      windowTitle: "Uncommitted changes",
+      visibleText: "uncommitted committed committing commands typeless",
+      isTerminal: true
+    )
+    XCTAssertEqual(
+      matchedTerms(snapshot: screen, transcript: "Clean up commits and push."), [])
+    // Unknown words on the same screen still correct a misheard name.
+    XCTAssertEqual(
+      matchedTerms(snapshot: screen, transcript: "Open TypeList."), ["typeless"])
+  }
+
+  func testHintsPairEachTermWithTheWholePassageItResembles() {
+    func hints(_ screen: String, _ transcript: String) -> [ContextTerm] {
+      ScreenContextMatcher.match(
+        snapshot: ScreenContextSnapshot(windowTitle: nil, visibleText: screen, isTerminal: false),
+        transcript: transcript)
+    }
+    // The bare stem matches too, but replacing only that would leave "dot swift" behind.
+    XCTAssertEqual(
+      hints("AppModel.swift", "Open App model dot Swift, then stop."),
+      [ContextTerm(heard: "App model dot Swift", guess: "AppModel.swift")])
+    XCTAssertEqual(hints("瓴羊", "我问了灵羊的人"), [ContextTerm(heard: "灵羊", guess: "瓴羊")])
+    XCTAssertEqual(hints("Vercel", "部署到沃塞尔"), [ContextTerm(heard: "沃塞尔", guess: "Vercel")])
+    // Words in separate sentences are not one spoken term.
+    XCTAssertEqual(hints("webHook", "Search the web. Hook it up later."), [])
+    XCTAssertEqual(
+      hints("webHook", "Call the web hook."), [ContextTerm(heard: "web hook", guess: "webHook")])
+  }
+
+  func testMultiWordMatchMustNotAbsorbAnUnrelatedNeighbor() {
+    let screen = ScreenContextSnapshot(
+      windowTitle: nil, visibleText: "unCommit() uses Supabase", isTerminal: false)
+    XCTAssertEqual(
+      matchedTerms(snapshot: screen, transcript: "Clean up commits and push."), [])
+    // Every word of a split name contributes, so it still matches.
+    XCTAssertEqual(
+      matchedTerms(snapshot: screen, transcript: "Deploy super base today."),
+      ["Supabase"])
+  }
+
+  func testOrdinaryWordsCoverInflectionsButNotNamesOrIdentifiers() {
+    let words = [
+      "uncommitted", "Settings", "running", "entries", "aardvark", "zymotic",
+    ]
+    for word in words {
+      XCTAssertTrue(OrdinaryEnglishWords.contains(word), word)
+    }
+    for name in ["typeless", "auday", "Supabase", "Marcus", "startClock", "K8s", "README"] {
+      XCTAssertFalse(OrdinaryEnglishWords.contains(name), name)
+    }
+  }
+
   func testChineseRareHomophonesNearHomophonesAndPolyphonesMatchCleanly() {
-    let rareHits = ScreenContextMatcher.match(
+    let rareHits = matchedTerms(
       snapshot: denseSlackAndTerminalSnapshot,
       transcript: "我刚看了一下灵羊的张千，聊了敲击土壤的数据。"
     )
@@ -62,7 +118,7 @@ final class ScreenContextTests: XCTestCase {
 
     // Distinct-initial 2-char pairs (e.g. `记一` vs `试已`) must not trigger near-homophone hits.
     XCTAssertEqual(
-      ScreenContextMatcher.match(
+      matchedTerms(
         snapshot: denseSlackAndTerminalSnapshot,
         transcript: "帮我打开 Notion 记一下。",
         excluding: ["notion"]
@@ -70,13 +126,13 @@ final class ScreenContextTests: XCTestCase {
       []
     )
 
-    let nearNameHits = ScreenContextMatcher.match(
+    let nearNameHits = matchedTerms(
       snapshot: denseSlackAndTerminalSnapshot,
       transcript: "等会我问一下清宁这个接口。"
     )
     XCTAssertTrue(nearNameHits.contains("强宁"), "Expected 强宁 in \(nearNameHits)")
 
-    let polyphoneHits = ScreenContextMatcher.match(
+    let polyphoneHits = matchedTerms(
       snapshot: denseSlackAndTerminalSnapshot,
       transcript: "虫庆那边的测试过了吗？"
     )
@@ -98,7 +154,7 @@ final class ScreenContextTests: XCTestCase {
       isTerminal: true
     )
 
-    let codeHits = ScreenContextMatcher.match(
+    let codeHits = matchedTerms(
       snapshot: terminalSnapshot,
       transcript:
         "我看了一下 session context provider、app model dot swift、inserted text tracker、Focus Elements、starting clock、TypeList，准备在 west term 里跑 k 8 s。"
@@ -114,7 +170,7 @@ final class ScreenContextTests: XCTestCase {
     XCTAssertFalse(
       codeHits.contains("test"), "Short ordinary lowercase word should not fuzzy-match")
     XCTAssertFalse(
-      ScreenContextMatcher.match(snapshot: terminalSnapshot, transcript: "check user submissions")
+      matchedTerms(snapshot: terminalSnapshot, transcript: "check user submissions")
         .contains("userPermissions"),
       "Unrelated compound phrase must not fuzzy-match userPermissions"
     )
@@ -126,7 +182,7 @@ final class ScreenContextTests: XCTestCase {
         "Edited /Users/kaiix/Library/Developer/Xcode/DerivedData/Purrr/Sources/InsertedTextTracker.swift",
       isTerminal: false
     )
-    let longPathHits = ScreenContextMatcher.match(
+    let longPathHits = matchedTerms(
       snapshot: longPathSnapshot, transcript: "check tracker in inserted text tracker")
     XCTAssertTrue(longPathHits.contains("InsertedTextTracker.swift"), "Got \(longPathHits)")
     XCTAssertFalse(longPathHits.contains("ertedTextTracker.swift"), "Got \(longPathHits)")
@@ -138,7 +194,7 @@ final class ScreenContextTests: XCTestCase {
       isTerminal: false
     )
     XCTAssertFalse(
-      ScreenContextMatcher.match(snapshot: dotStemSnapshot, transcript: "set user dot name to null")
+      matchedTerms(snapshot: dotStemSnapshot, transcript: "set user dot name to null")
         .contains("UserName.swift")
     )
     XCTAssertFalse(
@@ -148,24 +204,33 @@ final class ScreenContextTests: XCTestCase {
     )
 
     // Pure case-only ordinary words ("Settings" button, lowercase "github" vs "GitHub") are skipped.
-    let caseOnlyHits = ScreenContextMatcher.match(
+    let caseOnlyHits = matchedTerms(
       snapshot: terminalSnapshot,
       transcript: "Open GitHub settings now."
     )
     XCTAssertFalse(caseOnlyHits.contains("github"), "Got \(caseOnlyHits)")
     XCTAssertFalse(caseOnlyHits.contains("Settings"), "Got \(caseOnlyHits)")
 
-    // Extensionless stem & distinctive sub-token lookup.
-    let stemHits = ScreenContextMatcher.match(
+    // A filename needs no spoken extension.
+    let stemHits = matchedTerms(
       snapshot: terminalSnapshot,
-      transcript: "你帮我看下 app model 那个文件和 tracker 以及 k ax selected text。"
+      transcript: "你帮我看下 app model 那个文件。"
     )
     XCTAssertTrue(stemHits.contains("AppModel.swift"), "Got \(stemHits)")
-    XCTAssertTrue(stemHits.contains("InsertedTextTracker.swift"), "Got \(stemHits)")
-    XCTAssertTrue(stemHits.contains("kAXSelectedTextAttribute"), "Got \(stemHits)")
+
+    // Part of a name must not suggest the longer name: "The tracker app on my phone" once became
+    // "The InsertedTextTracker.swift app on my phone".
+    XCTAssertEqual(
+      matchedTerms(
+        snapshot: ScreenContextSnapshot(
+          windowTitle: nil,
+          visibleText: "InsertedTextTracker.swift PaymentGateway.kt kAXSelectedTextAttribute",
+          isTerminal: false),
+        transcript: "The tracker app says the payment is late. Copy the k ax selected text."),
+      [])
 
     // Multi-syllable cross-script transliterations + global vocabulary exclusion + case-variant dedup.
-    let crossScriptHits = ScreenContextMatcher.match(
+    let crossScriptHits = matchedTerms(
       snapshot: terminalSnapshot,
       transcript: "我们把数据迁到苏帕贝斯，用沃塞尔和库伯内蒂斯部署。",
       excluding: ["Supabase"]
@@ -176,6 +241,17 @@ final class ScreenContextTests: XCTestCase {
       "Case variants must dedupe deterministically to richer casing: \(crossScriptHits)"
     )
     XCTAssertTrue(crossScriptHits.contains("Kubernetes"), "Got \(crossScriptHits)")
+  }
+
+  func testTransliterationCoversTheWholeSpokenName() {
+    // Replacing only part of the name would leave a spoken syllable behind.
+    let hits = ScreenContextMatcher.match(
+      snapshot: .init(
+        windowTitle: nil, visibleText: "Vercel and Kubernetes status", isTerminal: false),
+      transcript: "先部署到沃塞尔，然后把后台迁到库伯内蒂斯。", timeBudget: 5)
+    XCTAssertEqual(
+      Set(hits.map { "\($0.heard) -> \($0.guess)" }),
+      ["沃塞尔 -> Vercel", "库伯内蒂斯 -> Kubernetes"])
   }
 
   func testSensitiveContentAndNoisyTokensAreScrubbedBeforeMatching() {
@@ -201,8 +277,8 @@ final class ScreenContextTests: XCTestCase {
       isTerminal: false
     )
     // Even if the speaker echoes words near secrets, flags, hashes, domains, or addresses,
-    // none of those scrubbed items may appear as context_terms.
-    let hits = ScreenContextMatcher.match(
+    // none of those scrubbed items may appear as guesses.
+    let hits = matchedTerms(
       snapshot: secretRichSnapshot,
       transcript:
         "sunflower marigold daffodil bluebell camellia magnolia lavender tulip orchid wisteria jasmine azalea lotus poppy iris tailpart secret value package path example com io github 朝阳区建国路 alice example 192 168"
@@ -226,7 +302,7 @@ final class ScreenContextTests: XCTestCase {
       "Physical address leaked: \(hits)"
     )
     XCTAssertTrue(
-      ScreenContextMatcher.match(snapshot: secretRichSnapshot, transcript: "ask Marqus about this")
+      matchedTerms(snapshot: secretRichSnapshot, transcript: "ask Marqus about this")
         .contains("Marcus"),
       "Benign author field must not be scrubbed as auth secret"
     )
@@ -262,7 +338,7 @@ final class ScreenContextTests: XCTestCase {
       String(repeating: "我们今天讨论一下普通接口流程和性能表现。", count: 25)
       + " reviewing ordinary service handler module performance and app model dot swift"
     let startedAt = CFAbsoluteTimeGetCurrent()
-    let hits = ScreenContextMatcher.match(snapshot: snapshot, transcript: longTranscript)
+    let hits = matchedTerms(snapshot: snapshot, transcript: longTranscript)
     let elapsed = CFAbsoluteTimeGetCurrent() - startedAt
     XCTAssertLessThan(elapsed, 0.25, "Worst-case match took \(elapsed)s")
     XCTAssertLessThanOrEqual(hits.count, ScreenContextMatcher.maximumTerms)
@@ -274,7 +350,7 @@ final class ScreenContextTests: XCTestCase {
     // Deterministically expire the budget immediately after scrubbing: exact Latin matches must
     // still succeed without running fuzzy or Chinese loops.
     var clockCalls = 0
-    let expiredHits = ScreenContextMatcher.match(
+    let expiredHits = matchedTerms(
       snapshot: ScreenContextSnapshot(
         windowTitle: "Editor", visibleText: "Updated AppModel.swift and 瓴羊", isTerminal: false),
       transcript: "check app model dot swift and 灵羊",
@@ -463,6 +539,17 @@ final class ScreenContextTests: XCTestCase {
   }
 }
 
+private func matchedTerms(
+  snapshot: ScreenContextSnapshot, transcript: String, excluding vocabulary: [String] = [],
+  timeBudget: TimeInterval = ScreenContextMatcher.defaultTimeBudgetSeconds,
+  now: () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent
+) -> [String] {
+  ScreenContextMatcher.match(
+    snapshot: snapshot, transcript: transcript, excluding: vocabulary, timeBudget: timeBudget,
+    now: now
+  ).map(\.guess)
+}
+
 private final class StubScreenContextCapture: ScreenContextCapturing, @unchecked Sendable {
   private let state = OSAllocatedUnfairLock(initialState: (calls: 0, delay: TimeInterval(0)))
   let snapshot: ScreenContextSnapshot?
@@ -498,14 +585,14 @@ private final class RecordingTextProcessor: TextProcessor {
   var receivedContextTerms: [[String]] = []
 
   func dictate(_ transcript: String, configuration: LLMConfiguration) async throws -> String {
-    receivedContextTerms.append(configuration.contextTerms)
+    receivedContextTerms.append(configuration.contextTerms.map(\.guess))
     return transcript
   }
 
   func translate(
     _ transcript: String, targetLanguage: TranslationLanguage, configuration: LLMConfiguration
   ) async throws -> String {
-    receivedContextTerms.append(configuration.contextTerms)
+    receivedContextTerms.append(configuration.contextTerms.map(\.guess))
     return transcript
   }
 

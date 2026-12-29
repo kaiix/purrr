@@ -776,7 +776,7 @@ final class AppModel: ObservableObject {
     mode: SessionMode,
     sessionID: UInt64,
     excluding vocabularyTerms: [String]
-  ) async -> [String] {
+  ) async -> [ContextTerm] {
     let task = screenContextTask
     screenContextTask = nil
     guard shouldCaptureScreenContext(for: mode) else {

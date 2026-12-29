@@ -79,7 +79,7 @@ struct LLMPromptEditorView: View {
           activeSheet = .vocabularyRules
         }
         detailRow("On-screen context", detail: onScreenContextStatus, action: "View Rules") {
-          activeSheet = .contextTermsRules
+          activeSheet = .guessRules
         }
       }
 
@@ -92,8 +92,8 @@ struct LLMPromptEditorView: View {
     .background(FormScrollIndicators())
     .sheet(item: $activeSheet) { kind in
       PromptDetailsView(
-        mode: mode, prompt: currentPreview, kind: kind,
-        includeMishearingRules: kind != .contextTermsRules
+        mode: mode, targetLanguage: targetLanguage, prompt: currentPreview, kind: kind,
+        includeMishearingRules: kind != .guessRules
           && !vocabulary.processingMishearings.isEmpty)
     }
   }
@@ -148,7 +148,8 @@ struct LLMPromptEditorView: View {
       dictatePrompt: dictatePrompt, translatePrompt: translatePrompt,
       vocabulary: llmAvailable ? vocabulary.processingTerms : [],
       vocabularyMishearings: llmAvailable ? vocabulary.processingMishearings : [:],
-      contextTerms: llmAvailable && onScreenContextEnabled ? ["AppModel.swift"] : [],
+      contextTerms: llmAvailable && onScreenContextEnabled
+        ? [ContextTerm(heard: "AllDay app", guess: "AllDayApp.swift")] : [],
       dictateInstructions: dictateInstructions, translateInstructions: translateInstructions)
     return try? TextProcessingPrompt.make(
       mode: mode, transcript: "Please open the AllDay app on my Mac.",
@@ -159,13 +160,14 @@ struct LLMPromptEditorView: View {
 private struct PromptDetailsView: View {
   enum Kind: Identifiable {
     case vocabularyRules
-    case contextTermsRules
+    case guessRules
     case fullPrompt
 
     var id: Self { self }
   }
 
   let mode: SessionMode
+  let targetLanguage: TranslationLanguage
   let prompt: TextProcessingPrompt?
   let kind: Kind
   let includeMishearingRules: Bool
@@ -174,7 +176,7 @@ private struct PromptDetailsView: View {
   private var title: String {
     switch kind {
     case .vocabularyRules: "Vocabulary Rules"
-    case .contextTermsRules: "On-Screen Context Rules"
+    case .guessRules: "On-Screen Context Rules"
     case .fullPrompt: "Full \(mode.title) Prompt"
     }
   }
@@ -196,10 +198,11 @@ private struct PromptDetailsView: View {
               "\(mode.title) rules",
               TextProcessingPrompt.instructionsForVocabulary(
                 mode: mode, includeMishearings: includeMishearingRules))
-          case .contextTermsRules:
+          case .guessRules:
             block(
               "\(mode.title) rules",
-              TextProcessingPrompt.instructionsForContextTerms(mode: mode))
+              TextProcessingPrompt.instructionsForGuesses(
+                mode: mode, targetLanguage: targetLanguage))
           case .fullPrompt:
             if let prompt {
               if prompt.isPassthrough {
@@ -207,7 +210,7 @@ private struct PromptDetailsView: View {
                   .font(.callout)
               }
               block("System instructions", prompt.systemInstructions)
-              block("Input data", formattedInput(prompt.userPayload))
+              block("Input data", prompt.userPayload)
             } else {
               Text("Couldn’t build the preview. Close it and try again.")
             }
@@ -234,13 +237,5 @@ private struct PromptDetailsView: View {
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
-  }
-
-  private func formattedInput(_ input: String) -> String {
-    guard let value = try? JSONSerialization.jsonObject(with: Data(input.utf8)),
-      let data = try? JSONSerialization.data(
-        withJSONObject: value, options: [.prettyPrinted, .sortedKeys])
-    else { return input }
-    return String(decoding: data, as: UTF8.self)
   }
 }
