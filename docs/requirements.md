@@ -219,11 +219,7 @@ Settings → General → Speech Recognition offers recognition on this Mac as an
 - The recording is transcribed once, when it ends. The model is loaded at the start of each session and released at its end.
 - Saved vocabulary does not reach the recognizer. As with Doubao IME, it is applied afterwards by the language model.
 
-Follow-up: vocabulary hints. The published tinyasr 0.1.0 cannot take them. The source on GitHub can (`set_context_phrases`, seen at revision `c2e03f2`), but is not on crates.io yet. When a newer version is published:
-
-1. Compare it with 0.1.0 on the same recordings, for text and speed. Check that it reads the pinned model, or update the pin in `SpeechModelStore.swift` with it.
-2. Test hints with the saved vocabulary. They could help when the language model is off, or when a term is too garbled to repair. They could also turn ordinary speech into saved words, so test sentences without those words too.
-3. Add them only if they help, using the existing vocabulary rather than a second list.
+Follow-up: vocabulary hints. The linked tinyasr can take them (`set_context_phrases`), but they are untested. They could help when the language model is off, or when a term is too garbled to repair. They could also turn ordinary speech into saved words. Test them with the saved vocabulary, including sentences without those words. Add them only if they help, using the existing vocabulary rather than a second list.
 
 ## 10. OpenAI-Compatible Language Model
 

@@ -4,7 +4,7 @@
 use std::ffi::{c_char, CStr, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr;
-use tinyasr::{Files, Models, Transcription, Word, DEFAULT_BEAM};
+use tinyasr::{Models, Transcription, Word, DEFAULT_BEAM};
 
 /// The Chinese model, which also recognizes English words and sentences.
 const LANGUAGE: &str = "zh-Hans";
@@ -31,12 +31,7 @@ pub unsafe extern "C" fn purrr_local_load(
         return ptr::null_mut();
     };
     let loaded = catch_unwind(|| {
-        let (asr, vad) = (std::fs::read(recognizer).ok()?, std::fs::read(vad).ok()?);
-        let mut models = Models::load(Files {
-            asr: &asr,
-            vad: &vad,
-        })
-        .ok()?;
+        let mut models = Models::load_file(recognizer, vad).ok()?;
         // Every step waits for its slowest thread, so more threads than fast cores is slower.
         let cores = std::thread::available_parallelism().map_or(1, usize::from);
         models.set_threads(cores.min(4));
@@ -71,12 +66,16 @@ pub unsafe extern "C" fn purrr_local_transcribe(
     };
     // The model is read-only, so a panic cannot leave it half-changed.
     let text = catch_unwind(AssertUnwindSafe(|| {
-        let audio = samples(pcm);
-        join(Transcription::new(&model.0, &audio, &[LANGUAGE], DEFAULT_BEAM).flatten())
+        let mut transcription = Transcription::new(&model.0, LANGUAGE, DEFAULT_BEAM).ok()?;
+        transcription.push(&samples(pcm));
+        transcription.finish();
+        Some(join(transcription.flatten()))
     }));
     match text {
-        Ok(text) => CString::new(text.replace('\0', "")).map_or(ptr::null_mut(), CString::into_raw),
-        Err(_) => ptr::null_mut(),
+        Ok(Some(text)) => {
+            CString::new(text.replace('\0', "")).map_or(ptr::null_mut(), CString::into_raw)
+        }
+        _ => ptr::null_mut(),
     }
 }
 

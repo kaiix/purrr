@@ -6,7 +6,8 @@ Purrr currently distributes source only. This checklist applies before publishin
 
 - [ ] Collect and package applicable license texts, copyright notices, and required notices for the exact linked Rust and native dependencies, including Opus and tinyasr (Apache License 2.0). Include Purrr's MIT license and verify the completed third-party notice bundle.
 - [ ] Review current dependency advisories and the pinned speech provider. Address or document unresolved risks, and assess remote-service terms and authorization separately from source-code licensing.
-- [ ] Check [crates.io](https://crates.io/crates/tinyasr/versions) for a tinyasr version newer than 0.1.0. If there is one, follow the vocabulary hints follow-up in [requirements.md](requirements.md), section 9.1.
+- [ ] Check the license that each linked package declares itself, not the one its repository shows today. None may be under the GPL, AGPL, or LGPL without a decision, because Purrr is MIT.
+- [ ] Check [crates.io](https://crates.io/crates/tinyasr/versions) for a tinyasr version newer than 0.1.0. If there is one under Apache-2.0, it can replace the copy in `Rust/Vendor/tinyasr`; see its `VENDORED.md`.
 - [ ] Sign with a Developer ID Application identity, enable the required hardened runtime, notarize, and staple the release. Development and ad-hoc signatures are not release signatures.
 - [ ] Scan the final executable, resources, and distribution archive for credentials and local build paths. A clean Git history does not establish that build artifacts are clean.
 - [ ] Test on a fresh Apple Silicon Mac or account without developer state, including the minimum supported macOS version: first-run permissions, shortcut conflicts, Dictate with LLM off/on, Translate, cancellation, focus changes, provider failure, retry, clipboard fallback, and history expiry after relaunch.

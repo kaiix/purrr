@@ -20,7 +20,7 @@ final class SpeechModelStore: ObservableObject {
     var files: [RemoteFile] { [recognizer, voiceActivity] }
     var byteCount: Int { files.reduce(0) { $0 + $1.byteCount } }
 
-    /// Must be readable by the tinyasr version in Rust/PurrrSpeechBridge/Cargo.toml. After changing
+    /// Must be readable by the tinyasr source in Rust/Vendor/tinyasr. After changing
     /// either, run LocalSpeechEvaluationTests.
     static let current: Release = {
       let revision = "0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239"

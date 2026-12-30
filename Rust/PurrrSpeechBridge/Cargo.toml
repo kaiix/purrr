@@ -11,9 +11,8 @@ crate-type = ["staticlib"]
 
 [dependencies]
 koe-asr = { git = "https://github.com/missuo/koe.git", rev = "aedc9747564dc5ec5a0203827edb4d6d67909bc0" }
-# Exact, because each version reads particular model files. See SpeechModelStore.swift.
-# A newer version may accept vocabulary hints: docs/requirements.md, section 9.1.
-tinyasr = "=0.1.0"
+# Not from crates.io, where 0.1.0 is under the GPL. See ../Vendor/tinyasr/VENDORED.md.
+tinyasr = { path = "../Vendor/tinyasr" }
 tokio = { version = "1.50", features = ["macros", "rt-multi-thread", "sync", "time"] }
 
 # Work around malformed proc-macro dylibs produced by optimized host builds on
