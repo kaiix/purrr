@@ -56,6 +56,7 @@ final class AppModel: ObservableObject {
   private let shortcuts = GlobalShortcutMonitor()
   private let audioRecorder: any RecordingInput
   private let speechEngine: any SpeechEngine
+  let speechModel: SpeechModelStore
   private let textProcessor: any TextProcessor
   private let delivery: TextDeliveryService
   private let screenContextCapture: any ScreenContextCapturing
@@ -101,7 +102,8 @@ final class AppModel: ObservableObject {
     vocabularyStore: VocabularyStore? = nil,
     delivery: TextDeliveryService = TextDeliveryService(),
     audioRecorder: any RecordingInput = AudioRecorder(),
-    speechEngine: any SpeechEngine = DoubaoImeSpeechEngine(),
+    speechModel: SpeechModelStore? = nil,
+    speechEngine: (any SpeechEngine)? = nil,
     textProcessor: any TextProcessor = OpenAICompatibleTextProcessor(),
     screenContextCapture: any ScreenContextCapturing = ScreenContextCapture(),
     screenContextGraceTimeout: TimeInterval = 0.05,
@@ -117,6 +119,16 @@ final class AppModel: ObservableObject {
     self.screenContextCapture = screenContextCapture
     self.screenContextGraceTimeout = screenContextGraceTimeout
     self.audioRecorder = audioRecorder
+    let speechModel = speechModel ?? SpeechModelStore()
+    self.speechModel = speechModel
+    let speechEngine =
+      speechEngine
+      ?? SelectedSpeechEngine(
+        doubaoIme: DoubaoImeSpeechEngine(),
+        onDevice: LocalSpeechEngine {
+          try MainActor.assumeIsolated { try speechModel.installedModel() }
+        },
+        selection: { MainActor.assumeIsolated { settings.speechEngine } })
     self.speechEngine = speechEngine
     self.textProcessor = textProcessor
     self.tailDrainSleep = tailDrainSleep
@@ -651,7 +663,13 @@ final class AppModel: ObservableObject {
     } catch {
       speechEngine.cancel()
       resetSession()
-      showTransientFailure(error.localizedDescription)
+      switch error {
+      case SpeechEngineError.modelMissing, SpeechEngineError.modelDownloading:
+        showTransientFailure(
+          error.localizedDescription, title: "No speech model", action: .general)
+      default:
+        showTransientFailure(error.localizedDescription)
+      }
       return
     }
 

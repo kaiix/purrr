@@ -39,16 +39,14 @@ Purrr v1 does not include:
 - Operations on selected text.
 - Meeting transcription.
 - Speaker diarization or word-level timestamps.
-- A speech-engine selection UI.
-- A local Whisper or SenseVoice implementation.
-- A local model downloader or model manager.
+- A model list, model picker, or spoken-language detection. The accepted follow-up in section 9.1 adds one optional on-device engine with one fixed model.
 - A general plugin system.
 - A personal dictionary in the initial v1 deliverable. The accepted follow-up is staged in `docs/design/submitted-text-context-and-dictionary.md`.
 - Per-application writing profiles.
 - Mobile or non-macOS clients.
 - User accounts, subscriptions, or a Purrr cloud service.
 
-Future local and cloud speech engines remain architectural considerations, not v1 deliverables.
+Further local and cloud speech engines remain architectural considerations.
 
 ## 5. Core User Flows
 
@@ -168,7 +166,7 @@ protocol SpeechEngine: Sendable {
 }
 ```
 
-The only v1 implementation is `DoubaoImeSpeechEngine`.
+The implementations are `DoubaoImeSpeechEngine` (the default) and `LocalSpeechEngine`. `SelectedSpeechEngine` picks one when a session starts and keeps it until that session ends.
 
 The protocol should avoid Doubao-specific types so a future implementation can support local Whisper, SenseVoice, OpenAI realtime transcription, Gemini Live transcription, or another engine. Purrr v1 does not need an engine registry, capability negotiation, or local model lifecycle abstraction.
 
@@ -209,6 +207,23 @@ The service's endpoint, authentication, and result format may change without not
 Reference:
 
 - <https://github.com/missuo/koe/blob/main/koe-asr/src/doubaoime.rs>
+
+### 9.1 On-device recognition
+
+Settings → General → Speech Recognition offers recognition on this Mac as an alternative to Doubao IME.
+
+- It uses tinyasr with one fixed model for Chinese, English, and a mix of the two. Users choose where speech is recognized, not a model.
+- The model is not part of the app. The user downloads it in Settings (about 39 MB) and can remove it there.
+- Each Purrr version pins one model revision and its checksums. Nothing is used before it is verified. If an update needs another revision, Purrr downloads it at launch when on-device recognition is selected and an earlier revision is installed, then deletes the earlier one. The first download always needs the user's action.
+- An engine menu comes first, and everything below it configures the chosen engine. On this Mac can be selected before its model is downloaded; until then, a session does not start and points to Settings. It never falls back to Doubao IME.
+- The recording is transcribed once, when it ends. The model is loaded at the start of each session and released at its end.
+- Saved vocabulary does not reach the recognizer. As with Doubao IME, it is applied afterwards by the language model.
+
+Follow-up: vocabulary hints. The published tinyasr 0.1.0 cannot take them. The source on GitHub can (`set_context_phrases`, seen at revision `c2e03f2`), but is not on crates.io yet. When a newer version is published:
+
+1. Compare it with 0.1.0 on the same recordings, for text and speed. Check that it reads the pinned model, or update the pin in `SpeechModelStore.swift` with it.
+2. Test hints with the saved vocabulary. They could help when the language model is off, or when a term is too garbled to repair. They could also turn ordinary speech into saved words, so test sentences without those words too.
+3. Add them only if they help, using the existing vocabulary rather than a second list.
 
 ## 10. OpenAI-Compatible Language Model
 
@@ -287,7 +302,7 @@ Users can delete an individual entry before its automatic expiration. Deletion r
 
 Failed or dismissed entries with retained audio provide a Retry action.
 
-- If speech recognition failed or no final source transcript exists, Retry sends the stored audio through Doubao IME again. A Dictate retry then follows the current language-model toggle, while a Translate retry requires language-model processing to be enabled and configured.
+- If speech recognition failed or no final source transcript exists, Retry runs the stored audio through the currently selected speech engine again. A Dictate retry then follows the current language-model toggle, while a Translate retry requires language-model processing to be enabled and configured.
 - If speech recognition succeeded but language-model processing failed, Retry may reuse the stored source transcript and rerun only language-model processing. If the language model is currently disabled or incomplete, Purrr prompts the user to configure it first.
 - Retry uses the entry's original mode and, for Translate, its original target language.
 - Retrying from History must not paste into whichever application currently has focus. It updates the history entry and exposes the result for copying.
@@ -325,7 +340,7 @@ Development builds should use a stable signing identity when one is available. R
 ## 14. Failure Behavior
 
 - If recording cannot start, keep the destination unchanged and show the error in the bar.
-- If Doubao IME fails, do not send audio to another provider automatically.
+- If speech recognition fails, do not switch to the other engine or send audio to another provider automatically.
 - If Dictate language-model processing fails after recognition succeeds, deliver the raw transcript automatically and mark the history entry as having used a fallback because cleanup failed.
 - If Translate processing fails, do not paste or otherwise present the source transcript as a successful translation. Preserve the source transcript and audio in History so the user can retry or copy the source explicitly.
 - Cancellation must stop audio capture, close the speech session, and avoid inserting partial text.
@@ -336,9 +351,9 @@ Development builds should use a stable signing identity when one is available. R
 
 Purrr's data flow must be explicit:
 
-- Audio is sent to the Doubao IME service.
+- Audio is sent to the Doubao IME service unless the user chose recognition on this Mac.
 - Recognized text is sent to the user-configured OpenAI-compatible endpoint only when language-model processing is enabled and required for the active flow.
-- Purrr must not claim that v1 recognition is local or offline.
+- Purrr must not claim that recognition is local or offline while Doubao IME is selected.
 - Purrr must not silently change speech or language-model providers.
 - Logs must not contain audio, API keys, complete transcripts, or complete translations at normal log levels.
 - History is stored locally on the Mac.
@@ -358,6 +373,6 @@ Purrr's data flow must be explicit:
 - Store retained audio as 16 kHz, mono, signed 16-bit PCM WAV. A maximum-duration nine-minute recording is approximately 17 MB before filesystem overhead.
 - Use manual `.app` bundle assembly through `Scripts/package_app.sh`.
 
-The Koe Doubao IME implementation is compiled as a Rust static library behind a narrow C ABI. Keep this bridge limited to the speech operations needed by the app rather than introducing a general Rust provider framework.
+The Koe Doubao IME implementation is compiled as a Rust static library behind a narrow C ABI. tinyasr is linked into the same library, in a separate module with its own blocking functions. Keep this bridge limited to the speech operations needed by the app rather than introducing a general Rust provider framework.
 
 Launch at Login is off by default and does not need to be implemented in v1.

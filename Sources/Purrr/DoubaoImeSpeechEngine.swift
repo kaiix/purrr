@@ -2,24 +2,6 @@ import CPurrrSpeechBridge
 import Foundation
 import OSLog
 
-enum SpeechEngineEvent {
-  case connecting
-  case ready
-  case interim(String)
-  case final(String)
-  case failed(String)
-  case cancelled
-}
-
-protocol SpeechEngine: AnyObject {
-  var onEvent: ((UInt64, SpeechEngineEvent) -> Void)? { get set }
-
-  func start(sessionID: UInt64) throws
-  func send(_ pcm: Data)
-  func finish()
-  func cancel()
-}
-
 private let speechBridgeCallback:
   @convention(c) (
     UnsafeMutableRawPointer?,
@@ -112,13 +94,5 @@ final class DoubaoImeSpeechEngine: SpeechEngine {
     DispatchQueue.main.async { [weak self] in
       self?.onEvent?(sessionID, event)
     }
-  }
-}
-
-enum SpeechEngineError: LocalizedError {
-  case unavailable
-
-  var errorDescription: String? {
-    "Couldn’t start speech recognition."
   }
 }

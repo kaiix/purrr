@@ -1,10 +1,12 @@
 # Privacy and Data Flow
 
-Purrr performs speech recognition through a remote service and stores history on your Mac.
+Purrr recognizes speech through a remote service by default, or on your Mac if you choose that, and stores history on your Mac.
 
 ## Remote Processing
 
-- During Dictate and Translate, microphone audio is streamed to Doubao IME through the unofficial Koe integration. This happens even when LLM processing is disabled.
+- With Doubao IME selected (the default), microphone audio during Dictate and Translate is streamed to Doubao IME through the unofficial Koe integration. This happens even when LLM processing is disabled.
+- With On this Mac selected in Settings → General, audio is recognized locally and is not sent anywhere. Transcripts still go to your LLM provider when LLM processing is enabled. If the model is missing, Purrr stops instead of using Doubao IME.
+- Downloading the on-device model fetches two fixed files from `huggingface.co`, which can see your IP address and the request, but no audio or text. This happens when you choose Download, and at launch if On this Mac is selected, an earlier model is installed, and an update needs a different one.
 - If a key is set to Hold, pressing it can start the microphone before Purrr knows what you intend. Until then the audio stays in memory. If the press turns out to be part of another key combination, or is shorter than 350 ms, the audio is discarded and never sent or saved.
 - The pinned provider uses `frontier-audio-ime-ws.doubao.com` for speech recognition and `log-klink.zijieapi.com` for device registration. Registration sends client/device metadata and returns a cached device identifier. These endpoints are implementation details, not a supported Purrr service contract.
 - When LLM processing is enabled, Dictate sends the transcript and editing prompt to the user-configured OpenAI-compatible endpoint. With an empty Dictate prompt, it only requests supported spelling corrections; when the template, additional instructions, eligible vocabulary, and matching on-screen context terms are all empty, it returns raw text without a request. Translate sends the transcript and translation prompt directly to that endpoint; it does not run Dictate polishing first.
@@ -12,7 +14,7 @@ Purrr performs speech recognition through a remote service and stores history on
 - Use on-screen context is on by default when LLM processing is enabled and can be turned off in Settings → Vocabulary. When both it and LLM processing are enabled, Purrr reads visible text from the active destination window in memory while you speak, masks phones, emails, addresses, URLs, and secret assignments locally, and matches terms locally against the recognized transcript. Only matching spelling hints (at most 12 terms, excluding words already in Vocabulary) accompany that single Dictate or Translate request as `context_terms`; when nothing matches, nothing from the screen is sent. Raw window text and matched context terms are never logged or saved to History or Vocabulary. History retries never read the current screen.
 - **View Rules** and **View Prompt** in Settings are read-only local views. View Prompt uses an illustrative transcript and current eligible words, displays no credentials, and sends no request.
 - Model loading sends an authenticated request to the configured endpoint. Test Connection sends a short synthetic text request. The LLM integration sends text, not recorded audio.
-- Purrr does not operate a backend or proxy these requests. The app does not add its own analytics or crash-upload service, but its speech dependency performs the remote device registration described above.
+- Purrr does not operate a backend or proxy these requests. The app does not add its own analytics or crash-upload service, but its speech dependency performs the remote device registration described above when Doubao IME is used.
 
 Third-party services may retain audio, transcripts, prompts, vocabulary, edit snippets, identifiers, or request metadata under their own policies. Purrr cannot promise zero retention, control provider-side deletion, or establish that an unofficial endpoint is authorized for a particular use. Do not record confidential, regulated, or otherwise sensitive material with this prototype.
 
@@ -24,6 +26,7 @@ Third-party services may retain audio, transcripts, prompts, vocabulary, edit sn
 | Settings and custom prompts | UserDefaults domain `io.github.kaiix.purrr` | Until changed or removed by the user |
 | Audio and history index | `~/Library/Application Support/Purrr/History/` | Entries expire 24 hours after session completion |
 | Saved words and review metadata | `~/Library/Application Support/Purrr/Vocabulary/vocabulary.json` | Words persist until deleted; review metadata is pruned with its history evidence |
+| On-device speech model, if downloaded | `~/Library/Application Support/Purrr/Models/` | Until removed in Settings or replaced by an update |
 | Doubao device registration cache | `~/Library/Application Support/Purrr/doubaoime_credentials.json` | Reused across sessions; not removed by history cleanup |
 
 History includes successful, failed, and dismissed sessions when data was captured. It can contain source text, final text, audio, and error messages. History and vocabulary are ordinary local files, without app-level encryption. Review metadata contains edit fingerprints, classifications, and approved spellings, not duplicate full snippets. The Keychain protects the LLM API key; it does not encrypt these directories.

@@ -5,6 +5,7 @@ import SwiftUI
 struct SettingsView: View {
   @ObservedObject var settings: AppSettings
   @ObservedObject var model: AppModel
+  @ObservedObject var speechModel: SpeechModelStore
   @State private var shortcutError: String?
   @StateObject private var keyRecorder = KeyBindingRecorder()
   @State private var microphoneStatus = AVCaptureDevice.authorizationStatus(for: .audio)
@@ -75,7 +76,7 @@ struct SettingsView: View {
   private var height: CGFloat {
     let preferred: CGFloat =
       switch model.settingsTab {
-      case .general: 592
+      case .general: 768
       case .llm: 516
       case .prompts: 720
       case .vocabulary: 630
@@ -126,6 +127,22 @@ struct SettingsView: View {
         microphonePicker
       }
 
+      Section("Speech Recognition") {
+        Picker(selection: $settings.speechEngine) {
+          ForEach(SpeechEngineKind.allCases) { engine in
+            Text(engine.title).tag(engine)
+          }
+        } label: {
+          Text("Engine")
+          switch settings.speechEngine {
+          case .doubaoIme: Text("Audio is sent to Doubao IME. Needs internet.")
+          case .onDevice: Text("Audio stays on this Mac. Works offline.")
+          }
+        }
+        // Everything below the menu configures the chosen engine. Doubao IME has no options.
+        if settings.speechEngine == .onDevice { speechModelRow }
+      }
+
       Section("Permissions") {
         permissionRow(
           title: "Microphone",
@@ -147,7 +164,7 @@ struct SettingsView: View {
 
       Section("Privacy") {
         HStack {
-          Text("Audio is sent to Doubao IME.\nHistory stays on this Mac for 24 hours.")
+          Text("History stays on this Mac for 24 hours.")
             .foregroundStyle(.secondary)
           Spacer()
           Button("Open History") {
@@ -191,6 +208,47 @@ struct SettingsView: View {
       Text("Microphone")
       if missing != nil {
         Text("Not connected. Using \(defaultName ?? "the system default") for now.")
+      }
+    }
+  }
+
+  private var speechModelRow: some View {
+    HStack {
+      VStack(alignment: .leading, spacing: 3) {
+        Text("Model")
+        Text("Chinese and English")
+          .font(.caption)
+          .foregroundStyle(.secondary)
+        switch speechModel.status {
+        case .notDownloaded:
+          StatusLabel(
+            "Download it to start dictating.", symbol: "exclamationmark.circle.fill", tint: .orange
+          )
+          .font(.callout)
+        case .failed(let message):
+          StatusLabel(message, symbol: "xmark.circle.fill", tint: .red)
+            .font(.callout)
+            .lineLimit(3)
+        case .downloading, .ready:
+          EmptyView()
+        }
+      }
+      Spacer()
+      switch speechModel.status {
+      case .notDownloaded:
+        let size = Int64(speechModel.release.byteCount).formatted(.byteCount(style: .file))
+        Button("Download (\(size))") { speechModel.download() }
+      case .failed:
+        Button("Try Again") { speechModel.download() }
+      case .downloading(let progress):
+        ProgressView(value: progress)
+          .frame(width: 120)
+          .accessibilityLabel("Downloading the speech model")
+        Button("Cancel") { speechModel.cancelDownload() }
+      case .ready:
+        Text("Downloaded")
+          .foregroundStyle(.secondary)
+        Button("Remove") { speechModel.remove() }
       }
     }
   }

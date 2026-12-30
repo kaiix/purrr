@@ -32,7 +32,11 @@ struct PurrrApp: App {
     _history = StateObject(wrappedValue: history)
     let model = AppModel(settings: settings, history: history)
     _model = StateObject(wrappedValue: model)
-    DispatchQueue.main.async { model.prepareForShortcuts() }
+    DispatchQueue.main.async {
+      model.prepareForShortcuts()
+      // An update can need a newer model than the one already downloaded.
+      if settings.speechEngine == .onDevice { model.speechModel.downloadUpdate() }
+    }
   }
 
   var body: some Scene {

@@ -51,8 +51,9 @@ Scripts/package_app.sh
 2. In Settings, choose **Allow** for Microphone and approve the macOS prompt.
 3. Grant Accessibility permission for automatic text insertion and global shortcuts.
 4. To use text cleanup or translation, enable LLM processing, enter an OpenAI-compatible Base URL and API key, and load and select a model. For Translate, choose English or Simplified Chinese as the target language. You can also edit the Dictate and Translate prompts.
-5. Press `Option-Space` to start Dictate and press it again to finish, or hold `Fn` while you speak.
-6. Press `Option-Shift-Space` to start Translate and press it again to finish.
+5. To recognize speech on your Mac instead of through Doubao IME, choose **On this Mac** under **Speech Recognition** in Settings and download its model. It supports Chinese, English, and a mix of the two.
+6. Press `Option-Space` to start Dictate and press it again to finish, or hold `Fn` while you speak.
+7. Press `Option-Shift-Space` to start Translate and press it again to finish.
 
 Both shortcuts are customizable in Settings, and each mode can have up to three. A key can be a combination, a function key, or a single modifier such as Right Option, and each one is set either to press to start and finish, or to hold while you speak. Press `Escape` to cancel recording. Recordings are limited to nine minutes.
 
@@ -62,7 +63,7 @@ LLM processing is off by default. With it off, Dictate returns the original tran
 
 ## Limitations and Privacy
 
-Speech recognition requires an internet connection: microphone audio is sent to Doubao IME through an unofficial integration based on [Koe](https://github.com/missuo/koe). This is not an offline recognizer or the public Volcengine ASR API, and service changes may break recognition.
+By default, speech recognition requires an internet connection: microphone audio is sent to Doubao IME through an unofficial integration based on [Koe](https://github.com/missuo/koe). This is not the public Volcengine ASR API, and service changes may break recognition. Optional on-device recognition uses [tinyasr](https://github.com/dkaraush/tinyasr) and works offline after a 39 MB download.
 
 When LLM processing is used, transcripts are sent to your configured API provider. Use vocabulary enables semantic spelling guidance from saved words in the same processing request, plus learning from bounded edit snippets. It does not update Doubao IME's lexicon. The API key is stored in macOS Keychain. Local history expires after 24 hours; saved words remain until deleted. See [PRIVACY.md](PRIVACY.md) for storage locations, remote processing, and deletion details.
 

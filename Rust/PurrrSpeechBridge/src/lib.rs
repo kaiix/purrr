@@ -1,3 +1,5 @@
+mod local;
+
 use koe_asr::error::AsrError;
 use koe_asr::{AsrConfig, AsrEvent, AsrProvider, DoubaoImeProvider, TranscriptAggregator};
 use std::collections::HashMap;

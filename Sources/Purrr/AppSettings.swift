@@ -15,6 +15,7 @@ final class AppSettings: ObservableObject {
     static let translateInstructions = "llmTranslateInstructions"
     static let translatePrompt = "llmTranslatePrompt"
     static let targetLanguage = "targetLanguage"
+    static let speechEngine = "speechEngine"
     static let microphone = "microphone"
     static let lastUsedMicrophoneID = "lastUsedMicrophoneID"
     static let dictateBindings = "dictateBindings"
@@ -99,6 +100,10 @@ final class AppSettings: ObservableObject {
 
   @Published var targetLanguage: TranslationLanguage {
     didSet { defaults.set(targetLanguage.rawValue, forKey: Key.targetLanguage) }
+  }
+
+  @Published var speechEngine: SpeechEngineKind {
+    didSet { defaults.set(speechEngine.rawValue, forKey: Key.speechEngine) }
   }
 
   /// Nil follows the system default.
@@ -204,6 +209,8 @@ final class AppSettings: ObservableObject {
       TranslationLanguage(
         rawValue: defaults.string(forKey: Key.targetLanguage) ?? ""
       ) ?? .english
+    speechEngine =
+      defaults.string(forKey: Key.speechEngine).flatMap(SpeechEngineKind.init) ?? .doubaoIme
     microphone = Self.load(Microphone.self, key: Key.microphone, defaults: defaults)
     dictateBindings =
       Self.loadBindings(

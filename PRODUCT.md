@@ -6,7 +6,7 @@ macOS
 
 ## Stack
 
-SwiftPM-based native macOS application using Swift, SwiftUI, and AppKit. Audio capture uses native macOS APIs. The first speech engine is Doubao IME behind a narrow engine boundary; a small Rust static-library bridge reuses Koe's protocol implementation.
+SwiftPM-based native macOS application using Swift, SwiftUI, and AppKit. Audio capture uses native macOS APIs. Doubao IME and optional on-device recognition sit behind a narrow engine boundary; a small Rust static-library bridge reuses Koe's protocol implementation and tinyasr.
 
 ## Users
 
@@ -44,7 +44,7 @@ Purrr combines shortcut-first voice input, Doubao IME recognition, optional brin
 - One Use vocabulary switch controls learning and spelling guidance. New Dictate and Translate edits are reviewed by the configured LLM before clear name or fixed-term corrections are automatically added with a reversible notice. Learning compares the delivered output with a readable, confirmed Final; word joins and splits may qualify, while ordinary formatting and rephrasing do not. During Dictate or Translate processing, the full eligible saved-word list is sent as reference data in the existing LLM request, with fixed semantic correction rules. Suggestions and unchecked legacy automatic words are excluded; manually saving a legacy spelling confirms it. LLM-off Dictate remains raw. Vocabulary never alters the stored raw transcript or synchronizes with Doubao IME. Saved words persist until deleted; review evidence follows the 24-hour history lifetime. Prompt templates remain editable, with read-only vocabulary instructions and a request preview that sends nothing.
 - One microphone setting applies to both modes. It follows the system default unless the user chooses a device, and choosing one never changes the system setting.
 - Uncertain vocabulary edits remain possible-word suggestions requiring explicit confirmation. Newly reviewed candidates show Add and Review actions; retained suggestions recover after restart without replaying notices or affecting output until accepted. Ordinary edits remain excluded.
-- Only Doubao IME recognition is implemented; there is no provider selection or local model management.
+- Speech is recognized by Doubao IME by default, or on this Mac after downloading one fixed model for Chinese and English. There is no model selection or language detection, and Purrr never switches engines by itself.
 
 ## Brand Commitments
 

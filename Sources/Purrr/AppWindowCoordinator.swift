@@ -17,7 +17,8 @@ final class AppWindowCoordinator: NSObject, NSWindowDelegate {
       contentSize: NSSize(width: 620, height: 496),
       autosaveName: "PurrrSettingsWindow",
       content: NSHostingController(
-        rootView: SettingsView(settings: settings, model: model)
+        rootView: SettingsView(
+          settings: settings, model: model, speechModel: model.speechModel)
       )
     )
     settingsWindow = window

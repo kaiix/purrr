@@ -1,5 +1,17 @@
 # Third-Party Notices
 
+## tinyasr
+
+Purrr links version 0.1.0 of the `tinyasr` crate from
+<https://crates.io/crates/tinyasr>, developed at
+<https://github.com/dkaraush/tinyasr>.
+
+tinyasr and its speech models are licensed under the Apache License 2.0. The
+license text is at <https://www.apache.org/licenses/LICENSE-2.0>. The models
+are downloaded by the user and are not part of Purrr. According to tinyasr,
+they were trained primarily on YODAS v3 (ESPnet, CC BY 3.0), and voice activity
+detection uses Silero VAD (MIT, <https://github.com/snakers4/silero-vad>).
+
 ## Koe
 
 Purrr links a pinned revision of the `koe-asr` crate from
