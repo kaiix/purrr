@@ -25,6 +25,21 @@ final class DoubaoImeSpeechEngineTests: XCTestCase {
     XCTAssertTrue(service.isClosed)
   }
 
+  func testSavedRecordingIsNotSentTooFarAheadOfRealTime() async throws {
+    let service = FakeService()
+    service.onFinish = [.result("好的", isInterim: false, isVadFinished: true)]
+    let started = ContinuousClock.now
+    let run = Run(service, maximumLead: .milliseconds(100))
+    // 400 ms, all at once.
+    run.engine.send(Data(count: 12_800))
+    run.engine.finish()
+    let outcome = await run.outcome()
+    XCTAssertEqual(outcome, "final 好的")
+    XCTAssertGreaterThanOrEqual(ContinuousClock.now - started, .milliseconds(300))
+    XCTAssertEqual(service.frameStates.count, 21)
+    XCTAssertEqual(service.methods.last, "FinishSession")
+  }
+
   func testSessionEndingWithoutFinalResultReturnsTheLastText() async throws {
     let service = FakeService()
     service.onAudio = [.result("今天的会议")]
@@ -144,12 +159,12 @@ private final class Run {
 
   init(
     _ service: FakeService, connectTimeout: Duration = .seconds(5),
-    resultTimeout: Duration = .seconds(5)
+    resultTimeout: Duration = .seconds(5), maximumLead: Duration = .seconds(8)
   ) {
     engine = DoubaoImeSpeechEngine(
       session: DoubaoImeSession(
         connect: { DoubaoImeConnection(socket: service, deviceID: "42") },
-        connectTimeout: connectTimeout, resultTimeout: resultTimeout))
+        connectTimeout: connectTimeout, resultTimeout: resultTimeout, maximumLead: maximumLead))
     let (outcomes, feed) = AsyncStream.makeStream(of: String.self)
     self.outcomes = outcomes
     engine.onEvent = { _, event in

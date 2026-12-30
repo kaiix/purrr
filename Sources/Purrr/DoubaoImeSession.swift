@@ -41,6 +41,10 @@ struct DoubaoImeSession: Sendable {
   var connectTimeout: Duration = .seconds(5)
   /// For the final text, once all audio is sent.
   var resultTimeout: Duration = .seconds(8)
+  /// How far the audio sent may run ahead of real time. At about 10 seconds, the service ends the
+  /// session and returns only part of the text as if it were everything. Speech never gets there,
+  /// but a saved recording does.
+  var maximumLead: Duration = .seconds(8)
 
   func transcribe(
     _ audio: AsyncStream<Data>, onProgress: @Sendable (SpeechEngineEvent) -> Void
@@ -119,9 +123,12 @@ struct DoubaoImeSession: Sendable {
     let encoder = try OpusEncoder()
     var frames = DoubaoImeFrames()
     var timestamp = UInt64(Date().timeIntervalSince1970 * 1_000)
+    var nextFrame = ContinuousClock.now - maximumLead
 
     func send(_ frames: [DoubaoImeFrames.Frame]) async throws {
       for frame in frames {
+        try await Task.sleep(until: nextFrame, clock: .continuous)
+        nextFrame += .milliseconds(20)
         let packet = try encoder.encode(frame.pcm)
         try await socket.send(request.audio(packet, state: frame.state, timestamp: timestamp))
         timestamp += 20

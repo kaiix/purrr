@@ -202,6 +202,8 @@ Expected behavior based on the Koe reference implementation:
 
 The returned result may contain a cumulative session transcript and additional per-segment entries. The adapter must treat the cumulative transcript as a replacement snapshot rather than concatenate all entries.
 
+The service ends a session early, with only part of the text, once it has received about 10 seconds more audio than real time allows. A History retry therefore sends 8 seconds at once and the rest at normal speed.
+
 The service's endpoint, authentication, and result format may change without notice. The Doubao implementation must remain isolated behind `SpeechEngine` so it can be repaired or replaced without changing application workflow code.
 
 Reference:
