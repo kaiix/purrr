@@ -66,7 +66,7 @@ final class ScreenContextTests: XCTestCase {
     func hints(_ screen: String, _ transcript: String) -> [ContextTerm] {
       ScreenContextMatcher.match(
         snapshot: ScreenContextSnapshot(windowTitle: nil, visibleText: screen, isTerminal: false),
-        transcript: transcript)
+        transcript: transcript, now: { 0 })
     }
     // The bare stem matches too, but replacing only that would leave "dot swift" behind.
     XCTAssertEqual(
@@ -248,7 +248,7 @@ final class ScreenContextTests: XCTestCase {
     let hits = ScreenContextMatcher.match(
       snapshot: .init(
         windowTitle: nil, visibleText: "Vercel and Kubernetes status", isTerminal: false),
-      transcript: "先部署到沃塞尔，然后把后台迁到库伯内蒂斯。", timeBudget: 5)
+      transcript: "先部署到沃塞尔，然后把后台迁到库伯内蒂斯。", now: { 0 })
     XCTAssertEqual(
       Set(hits.map { "\($0.heard) -> \($0.guess)" }),
       ["沃塞尔 -> Vercel", "库伯内蒂斯 -> Kubernetes"])
@@ -337,9 +337,13 @@ final class ScreenContextTests: XCTestCase {
     let longTranscript =
       String(repeating: "我们今天讨论一下普通接口流程和性能表现。", count: 25)
       + " reviewing ordinary service handler module performance and app model dot swift"
-    let startedAt = CFAbsoluteTimeGetCurrent()
-    let hits = matchedTerms(snapshot: snapshot, transcript: longTranscript)
-    let elapsed = CFAbsoluteTimeGetCurrent() - startedAt
+    // Processor time leaves out waiting for a busy machine, but still grows with the work done.
+    func processorTime() -> TimeInterval {
+      TimeInterval(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e9
+    }
+    let startedAt = processorTime()
+    let hits = matchedTerms(snapshot: snapshot, transcript: longTranscript, now: processorTime)
+    let elapsed = processorTime() - startedAt
     XCTAssertLessThan(elapsed, 0.25, "Worst-case match took \(elapsed)s")
     XCTAssertLessThanOrEqual(hits.count, ScreenContextMatcher.maximumTerms)
     XCTAssertTrue(
@@ -554,10 +558,12 @@ final class ScreenContextTests: XCTestCase {
   }
 }
 
+/// Matches with the clock stopped, so that a busy machine cannot use up the time budget. Tests of
+/// the budget itself pass their own clock.
 private func matchedTerms(
   snapshot: ScreenContextSnapshot, transcript: String, excluding vocabulary: [String] = [],
   timeBudget: TimeInterval = ScreenContextMatcher.defaultTimeBudgetSeconds,
-  now: () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent
+  now: () -> CFAbsoluteTime = { 0 }
 ) -> [String] {
   ScreenContextMatcher.match(
     snapshot: snapshot, transcript: transcript, excluding: vocabulary, timeBudget: timeBudget,
