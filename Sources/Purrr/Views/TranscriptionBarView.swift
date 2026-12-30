@@ -347,7 +347,8 @@ private struct ProcessingIndicator: NSViewRepresentable {
         animation.autoreverses = true
         animation.repeatCount = .infinity
         animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        animation.beginTime = bar.convertTime(CACurrentMediaTime(), from: nil) + Double(index) * 0.11
+        let now = bar.convertTime(CACurrentMediaTime(), from: nil)
+        animation.beginTime = now + Double(index) * 0.11
         bar.add(animation, forKey: Self.animationKey)
       }
     }
