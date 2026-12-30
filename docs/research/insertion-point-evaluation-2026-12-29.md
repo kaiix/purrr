@@ -53,11 +53,16 @@ The rules about capital letters, periods, new sentences, and phrases were replac
 - The sentence like the one in Slack got its space in 6 of 6 tries on 3.5, against 0 of 8 before. The old format asked for "normal spacing", which Chinese does not have there.
 - 3.1 still wrote `。` despite the preset, and translated a Chinese sentence into English twice when asked for both fields.
 - Both fields are kept because the finished text is the fallback when the passage does not match, without a second request.
-- The full live test has not been run on this prompt. The daily limit was nearly reached.
+- Full live run through the app on 2026-12-30, 31 sentences, no failed requests: 27/31 on 3.5 and 21/31 on 3.1. On 3.5, all four preset sentences that join complete sentences got the right mark and space.
+- All four misses on 3.5 kept the final period of the dictation inside a sentence, as in `我们需要买苹果。和香蕉。`. Repeated three times each, they failed 9 of 12 times. The earlier wording, which said that speech recognition writes every dictation as a complete sentence, had three of the four right in its one run.
+- Implemented on 2026-12-30: one added sentence says that `source_text` was transcribed on its own, so its capitalization and punctuation may not fit. In a small run on 3.5, 9 of 10 answered requests were right, including the Slack-like sentence and complete sentences, which kept their periods. A stricter wording that named the capital letter and final period also got 9 of 10, on slightly different sentences. Neither reliably removed the period on 3.1.
+- Full live run with this sentence, leaving out one failed request per model: 27/30 on 3.5 and 18/30 on 3.1. All five preset sentences were right on 3.5. The four earlier misses, over all tries with the sentence, were right 10 of 12 times on 3.5, against 4 of 15 repeats without it.
+- The three misses on 3.5 were new: no mark after `例如`, and a period kept in `Please review the draft carefully. before the call.` and `把文件发给产品团队。，谢谢。`. Repeated up to three times each, they were right 4 of 8 times with the sentence and 5 of 9 without it, so the sentence is not the likely cause. `carefully` was the most stubborn: 0 of 3 with it and 1 of 3 without.
 
 ## Known limits
 
-- `例如` before a Chinese list gets no colon on either model.
+- `例如` before a Chinese list gets no colon on 3.5, and sometimes no mark at all.
+- A short word or phrase put inside a sentence sometimes keeps the period from its transcript, more often on 3.1.
 - The model may choose a comma where a colon would also fit, as in `For example, apples`.
 - The existing text is never changed, so a capital letter after the cursor stays.
 - If the cursor moves while the LLM is working, the text is fitted to the earlier place.
