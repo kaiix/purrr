@@ -209,6 +209,7 @@ The service's endpoint, authentication, and result format may change without not
 Reference:
 
 - <https://github.com/missuo/koe/blob/main/koe-asr/src/doubaoime.rs>
+- [Endpoint parameters in other clients](research/doubao-ime-endpoint-parameters-2026-12-30.md)
 
 ### 9.1 On-device recognition
 
