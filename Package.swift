@@ -20,11 +20,7 @@ let package = Package(
       path: "Sources/CPurrrSpeechBridge",
       publicHeadersPath: "include",
       linkerSettings: [
-        .unsafeFlags(["-Xlinker", "-force_load", "-Xlinker", rustLibrary]),
-        .linkedFramework("Security"),
-        .linkedFramework("SystemConfiguration"),
-        .linkedLibrary("iconv"),
-        .linkedLibrary("resolv"),
+        .unsafeFlags(["-Xlinker", "-force_load", "-Xlinker", rustLibrary])
       ]
     ),
     .executableTarget(

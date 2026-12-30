@@ -190,7 +190,7 @@ The application workflow decides whether to invoke this processor. When language
 
 ## 9. Doubao IME Integration
 
-Purrr v1 uses the unofficial Doubao IME speech-recognition protocol through Koe. It is a remote recognition service, distinct from the public Volcengine ASR API.
+Purrr v1 uses the unofficial Doubao IME speech-recognition protocol, implemented in Swift and ported from Koe. It is a remote recognition service, distinct from the public Volcengine ASR API.
 
 Expected behavior based on the Koe reference implementation:
 
@@ -371,6 +371,6 @@ Purrr's data flow must be explicit:
 - Store retained audio as 16 kHz, mono, signed 16-bit PCM WAV. A maximum-duration nine-minute recording is approximately 17 MB before filesystem overhead.
 - Use manual `.app` bundle assembly through `Scripts/package_app.sh`.
 
-The Koe Doubao IME implementation is compiled as a Rust static library behind a narrow C ABI. tinyasr is linked into the same library, in a separate module with its own blocking functions. Keep this bridge limited to the speech operations needed by the app rather than introducing a general Rust provider framework.
+The Doubao IME engine is written in Swift on `URLSessionWebSocketTask` and the Opus encoder in macOS. It connects directly, ignoring the proxy set in macOS. tinyasr is compiled as a Rust static library behind a narrow C ABI. Keep this bridge limited to the on-device operations needed by the app rather than introducing a general Rust provider framework.
 
 Launch at Login is off by default and does not need to be implemented in v1.

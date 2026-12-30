@@ -6,7 +6,7 @@ macOS
 
 ## Stack
 
-SwiftPM-based native macOS application using Swift, SwiftUI, and AppKit. Audio capture uses native macOS APIs. Doubao IME and optional on-device recognition sit behind a narrow engine boundary; a small Rust static-library bridge reuses Koe's protocol implementation and tinyasr.
+SwiftPM-based native macOS application using Swift, SwiftUI, and AppKit. Audio capture uses native macOS APIs. Doubao IME and optional on-device recognition sit behind a narrow engine boundary. The Doubao IME protocol is implemented in Swift, ported from Koe; a small Rust static-library bridge links tinyasr.
 
 ## Users
 

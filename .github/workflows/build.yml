@@ -28,10 +28,7 @@ jobs:
           test "$(uname -m)" = arm64
           swift --version
           rustc --version
-          cmake --version
           rustup target add aarch64-apple-darwin
-      - name: Install native audio dependencies
-        run: brew install opus pkgconf
       - name: Check formatting and shell syntax
         run: |
           swift format lint --strict --recursive Sources/Purrr

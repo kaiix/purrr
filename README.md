@@ -16,8 +16,6 @@ Purrr is available as source code only. Build it locally using the instructions 
 - Apple Silicon Mac
 - Swift 6.2 or later
 - Rust 1.88 or later
-- CMake, required by the Opus dependency
-- Opus (including its static library) and pkg-config
 
 ## Build and Run
 
@@ -29,7 +27,7 @@ cd purrr
 rustup target add aarch64-apple-darwin
 ```
 
-Use an Xcode toolchain that provides Swift 6.2 or later. Install native dependencies with `brew install cmake opus pkgconf`. Rust is installed separately through [rustup](https://rustup.rs/).
+Use an Xcode toolchain that provides Swift 6.2 or later. Rust is installed separately through [rustup](https://rustup.rs/).
 
 Build and launch the app:
 
@@ -64,7 +62,7 @@ LLM processing is off by default. With it off, Dictate returns the original tran
 
 ## Limitations and Privacy
 
-By default, speech recognition requires an internet connection: microphone audio is sent to Doubao IME through an unofficial integration based on [Koe](https://github.com/missuo/koe). This is not the public Volcengine ASR API, and service changes may break recognition. Optional on-device recognition uses [tinyasr](https://github.com/dkaraush/tinyasr) and works offline after a 39 MB download.
+By default, speech recognition requires an internet connection: microphone audio is sent to Doubao IME through an unofficial integration ported from [Koe](https://github.com/missuo/koe). This is not the public Volcengine ASR API, and service changes may break recognition. Optional on-device recognition uses [tinyasr](https://github.com/dkaraush/tinyasr) and works offline after a 39 MB download.
 
 When LLM processing is used, transcripts are sent to your configured API provider. Use vocabulary enables semantic spelling guidance from saved words in the same processing request, plus learning from bounded edit snippets. It does not update Doubao IME's lexicon. The API key is stored in macOS Keychain. Local history expires after 24 hours; saved words remain until deleted. See [PRIVACY.md](PRIVACY.md) for storage locations, remote processing, and deletion details.
 

@@ -15,19 +15,13 @@ detection uses Silero VAD (MIT, <https://github.com/snakers4/silero-vad>).
 
 ## Koe
 
-Purrr links a pinned revision of the `koe-asr` crate from
-<https://github.com/missuo/koe>.
+Purrr's Doubao IME speech engine (`Sources/Purrr/DoubaoIme*.swift`) is a Swift port of
+the `koe-asr` crate from <https://github.com/missuo/koe>.
 
-Pinned revision: `aedc9747564dc5ec5a0203827edb4d6d67909bc0`.
+Ported revision: `aedc9747564dc5ec5a0203827edb4d6d67909bc0`.
 
 The license below covers Koe source code, not authorization to use any remote
 speech service.
-
-This notice is not a complete license bundle for a distributed executable.
-The Rust bridge also links transitive Cargo dependencies and native code such
-as Opus. Before distributing binaries, collect their applicable license texts,
-copyright notices, and any required notices from the exact locked dependency
-graph. See the [binary release checklist](docs/releasing.md).
 
 MIT License
 
