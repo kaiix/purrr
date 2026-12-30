@@ -100,7 +100,11 @@ struct HistoryView: View {
       .onDeleteCommand {
         if let entry = selectedEntry { remove(entry) }
       }
-      .onAppear { listFocused = true }
+      .onAppear {
+        listFocused = true
+        selectRequestedEntry(reader)
+      }
+      .onChange(of: model.historySelectionRequest) { selectRequestedEntry(reader) }
       .accessibilityLabel("History")
     }
   }
@@ -136,6 +140,16 @@ struct HistoryView: View {
     selection = entries[next].id
     reader.scrollTo(entries[next].id)
     return .handled
+  }
+
+  private func selectRequestedEntry(_ reader: ScrollViewProxy) {
+    guard let id = model.historySelectionRequest else { return }
+    model.historySelectionRequest = nil
+    guard entries.contains(where: { $0.id == id }) else { return }
+    selection = id
+    listFocused = true
+    // A list that has just appeared cannot scroll until it has its rows.
+    DispatchQueue.main.async { reader.scrollTo(id, anchor: .center) }
   }
 
   private func setExpanded(_ isExpanded: Bool) -> KeyPress.Result {
@@ -385,7 +399,7 @@ private struct HistoryRow: View {
 extension HistoryEntry {
   fileprivate var finalText: String? { Self.clean(submittedText) }
   // The text that ended up in the user's app: the captured final edit, else what Purrr inserted.
-  fileprivate var leadText: String? {
+  var leadText: String? {
     finalText ?? Self.clean(processedText) ?? Self.clean(rawTranscript)
   }
 

@@ -76,7 +76,7 @@ struct SettingsView: View {
   private var height: CGFloat {
     let preferred: CGFloat =
       switch model.settingsTab {
-      case .general: 768
+      case .general: 676
       case .llm: 516
       case .prompts: 720
       case .vocabulary: 630
@@ -159,17 +159,6 @@ struct SettingsView: View {
           actionTitle: "Allow"
         ) {
           model.requestAccessibilityPermission()
-        }
-      }
-
-      Section("Privacy") {
-        HStack {
-          Text("History stays on this Mac for 24 hours.")
-            .foregroundStyle(.secondary)
-          Spacer()
-          Button("Open History") {
-            model.showHistory()
-          }
         }
       }
     }

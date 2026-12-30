@@ -61,4 +61,36 @@ final class HistoryStoreTests: XCTestCase {
     XCTAssertEqual(entry.submissionEvidence, .returnKey)
     XCTAssertEqual(entry.preferredCopyText, "Do you know typeless?")
   }
+
+  @MainActor
+  func testRecentDictationsCopyWholeTextsAndSendFailuresToHistory() {
+    let storageURL = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: storageURL) }
+    let store = HistoryStore(storageURL: storageURL)
+    func add(
+      _ mode: SessionMode, _ transcript: String, _ processed: String?, _ status: HistoryStatus
+    )
+      -> UUID
+    {
+      store.add(
+        mode: mode, recording: nil, rawTranscript: transcript, processedText: processed,
+        targetLanguage: nil, status: status)
+    }
+    let long = String(repeating: "把会议改到周四下午。\n", count: 40) + "End"
+    _ = add(.dictate, "Too old for the menu", nil, .succeeded)
+    let spoken = add(.dictate, "um hello", "Hello.", .succeeded)
+    // Offering this transcript would pass off untranslated text as the translation.
+    let failed = add(.translate, "还没有翻译", nil, .failed)
+    _ = add(.dictate, "Never mind", nil, .dismissed)
+    let newest = add(.dictate, long, nil, .succeeded)
+
+    let recent = RecentDictation.latest(3, of: store.entries)
+
+    XCTAssertEqual(recent.map(\.id), [newest, failed, spoken])
+    XCTAssertEqual(recent.map(\.action), [.copy(long), .showInHistory, .copy("Hello.")])
+    XCTAssertTrue(recent[0].title.hasSuffix("…"))
+    XCTAssertFalse(recent[0].title.contains("\n"))
+    XCTAssertEqual(recent[2].title, "Hello.")
+  }
 }

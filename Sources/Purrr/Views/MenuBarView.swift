@@ -4,6 +4,7 @@ import SwiftUI
 struct MenuBarView: View {
   @ObservedObject var model: AppModel
   @ObservedObject var settings: AppSettings
+  @ObservedObject var history: HistoryStore
 
   var body: some View {
     if let blocker {
@@ -27,11 +28,7 @@ struct MenuBarView: View {
 
     Divider()
 
-    Button {
-      model.showHistory()
-    } label: {
-      Label("History", systemImage: "clock.arrow.circlepath")
-    }
+    historyItem
 
     Button {
       model.showSettings()
@@ -46,6 +43,41 @@ struct MenuBarView: View {
       NSApplication.shared.terminate(nil)
     }
     .keyboardShortcut("q", modifiers: .command)
+  }
+
+  @ViewBuilder
+  private var historyItem: some View {
+    let recent = RecentDictation.latest(5, of: history.entries)
+    let label = Label("History", systemImage: "clock.arrow.circlepath")
+    if recent.isEmpty {
+      Button {
+        model.showHistory()
+      } label: {
+        label
+      }
+    } else {
+      Menu {
+        ForEach(recent) { item in
+          switch item.action {
+          case .copy(let text):
+            Button(item.title) { history.copy(text) }
+          case .showInHistory:
+            Button {
+              model.showHistory(selecting: item.id)
+            } label: {
+              Label(item.title, systemImage: "exclamationmark.circle")
+            }
+          }
+        }
+        Divider()
+        Button("Show All…") {
+          model.showHistory()
+        }
+        .keyboardShortcut("y", modifiers: .command)
+      } label: {
+        label
+      }
+    }
   }
 
   @ViewBuilder

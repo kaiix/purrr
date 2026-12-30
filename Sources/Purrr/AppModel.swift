@@ -47,6 +47,7 @@ final class AppModel: ObservableObject {
   @Published private(set) var shortcutWarning: String?
   @Published var settingsTab: SettingsTab = .general
   @Published var vocabularyEditRequest: UUID?
+  @Published var historySelectionRequest: UUID?
   @Published var vocabularySuggestionRequest: String?
 
   let settings: AppSettings
@@ -330,7 +331,8 @@ final class AppModel: ObservableObject {
     }
   }
 
-  func showHistory() {
+  func showHistory(selecting id: UUID? = nil) {
+    historySelectionRequest = id
     windows.showHistory(history: history, model: self)
   }
 

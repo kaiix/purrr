@@ -41,7 +41,7 @@ struct PurrrApp: App {
 
   var body: some Scene {
     MenuBarExtra {
-      MenuBarView(model: model, settings: settings)
+      MenuBarView(model: model, settings: settings, history: history)
     } label: {
       Image(nsImage: Self.menuBarIcon)
         .accessibilityLabel("Purrr")

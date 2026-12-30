@@ -54,6 +54,7 @@ Scripts/package_app.sh
 5. To recognize speech on your Mac instead of through Doubao IME, choose **On this Mac** under **Speech Recognition** in Settings and download its model. It supports Chinese, English, and a mix of the two.
 6. Press `Option-Space` to start Dictate and press it again to finish, or hold `Fn` while you speak.
 7. Press `Option-Shift-Space` to start Translate and press it again to finish.
+8. To copy a recent result again, choose it under **History** in the menu bar menu. A failed one opens in the History window, where you can retry it.
 
 Both shortcuts are customizable in Settings, and each mode can have up to three. A key can be a combination, a function key, or a single modifier such as Right Option, and each one is set either to press to start and finish, or to hold while you speak. Press `Escape` to cancel recording. Recordings are limited to nine minutes.
 

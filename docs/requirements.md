@@ -296,6 +296,8 @@ Every session with captured audio creates a history entry, including failed and 
 
 The history list shows each entry collapsed to the text that ended up in the user's app: the captured final edit, otherwise the text Purrr inserted. Clicking the entry copies that text. Expanding an entry always lists Final, Polished (Translated for Translate sessions), and Transcript so the user can compare speech recognition, model processing, and final corrections. Each stage with distinct text shows it completely and copies it when clicked; a stage with nothing distinct states why, such as Not captured or Same as transcript, instead of repeating another stage's text or being omitted.
 
+History in the menu bar menu lists the five most recent dictations and translations that succeeded or failed, then Show All. Choosing one with text copies the text that ended up in the user's app; it is never typed into the app in front. Choosing a failed one opens the History window with that entry selected, and never copies its transcript, which for a failed translation is still in the source language. Canceled sessions and those without speech are only in the window. Settings has no History entry.
+
 Users can delete an individual entry before its automatic expiration. Deletion removes both its audio and transcript data.
 
 ### 11.1 Retry
