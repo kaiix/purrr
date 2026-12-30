@@ -21,17 +21,20 @@ PURRR_CODESIGN_IDENTITY= Scripts/package_app.sh debug
 
 Rust dependencies are pinned by `Cargo.lock`; normal builds use `--locked`.
 
-GitHub Actions checks formatting and packaged release builds on Apple Silicon without speech credentials, API keys, or a personal signing identity. It does not verify live recognition, text delivery, or macOS permissions.
+GitHub Actions checks formatting and packaged release builds on Apple Silicon without speech credentials, API keys, or a personal signing identity. It does not run the tests, or verify live recognition, text delivery, or macOS permissions.
 
 ## Before Submitting
 
 ```bash
 git diff --check
-swift format lint --recursive Sources/Purrr
+swift format lint --strict --recursive Sources/Purrr
 cargo fmt --manifest-path Rust/PurrrSpeechBridge/Cargo.toml --check
 PURRR_CODESIGN_IDENTITY=- Scripts/package_app.sh
 codesign --verify --deep --strict build/Purrr.app
+swift test
 ```
+
+The tests link the Rust library that `Scripts/package_app.sh` builds, so package first.
 
 Describe the change, its scope, and the checks performed. Include relevant macOS and toolchain versions for build bugs. For changes to recording, shortcuts, delivery, permissions, or history, describe the manual regression checks as well. The project currently has no automated end-to-end suite.
 

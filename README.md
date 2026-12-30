@@ -15,7 +15,7 @@ Purrr is available as source code only. Build it locally using the instructions 
 - macOS 14 or later
 - Apple Silicon Mac
 - Swift 6.2 or later
-- Rust 1.88 or later
+- Rust 1.85 or later
 
 ## Build and Run
 
@@ -48,7 +48,7 @@ Scripts/package_app.sh
 1. Purrr opens Settings automatically on first launch. You can reopen it from the menu bar.
 2. In Settings, choose **Allow** for Microphone and approve the macOS prompt.
 3. Grant Accessibility permission for automatic text insertion and global shortcuts.
-4. To use text cleanup or translation, enable LLM processing, enter an OpenAI-compatible Base URL and API key, and load and select a model. For Translate, choose English or Simplified Chinese as the target language. You can also edit the Dictate and Translate prompts.
+4. To use text cleanup or translation, turn on **Polish and translate with an LLM** in the **LLM** tab, enter an OpenAI-compatible Base URL and API key, and choose or type a model. For Translate, choose English or Simplified Chinese under **Translate into** in the **General** tab. You can edit the Dictate and Translate prompts in the **Prompts** tab.
 5. To recognize speech on your Mac instead of through Doubao IME, choose **On this Mac** under **Speech Recognition** in Settings and download its model. It supports Chinese, English, and a mix of the two.
 6. Press `Option-Space` to start Dictate and press it again to finish, or hold `Fn` while you speak.
 7. Press `Option-Shift-Space` to start Translate and press it again to finish.
@@ -64,7 +64,7 @@ LLM processing is off by default. With it off, Dictate returns the original tran
 
 By default, speech recognition requires an internet connection: microphone audio is sent to Doubao IME through an unofficial integration ported from [Koe](https://github.com/missuo/koe). This is not the public Volcengine ASR API, and service changes may break recognition. Optional on-device recognition uses [tinyasr](https://github.com/dkaraush/tinyasr) and works offline after a 39 MB download.
 
-When LLM processing is used, transcripts are sent to your configured API provider. Use vocabulary enables semantic spelling guidance from saved words in the same processing request, plus learning from bounded edit snippets. It does not update Doubao IME's lexicon. The API key is stored in macOS Keychain. Local history expires after 24 hours; saved words remain until deleted. See [PRIVACY.md](PRIVACY.md) for storage locations, remote processing, and deletion details.
+When LLM processing is used, transcripts are sent to your configured API provider. Use vocabulary enables semantic spelling guidance from saved words in the same processing request, plus learning from bounded edit snippets. It does not update Doubao IME's lexicon. Two more settings are on by default: Use on-screen context sends terms from the active window that resemble what you said, and Fit text into what’s already there sends up to 300 characters around the cursor. Both can be turned off. The API key is stored in macOS Keychain. Local history expires after 24 hours; saved words remain until deleted. See [PRIVACY.md](PRIVACY.md) for storage locations, remote processing, and deletion details.
 
 Purrr is not affiliated with Doubao or ByteDance. Its source license does not grant permission to use their services or guarantee provider-side data retention. Review provider terms and policies before use, and do not record sensitive material.
 
