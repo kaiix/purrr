@@ -30,6 +30,26 @@ final class HistoryStoreTests: XCTestCase {
   }
 
   @MainActor
+  func testFailedRetryKeepsTheTranscriptAndHowItWasMadeAcrossRestarts() throws {
+    let storageURL = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: storageURL) }
+    let metrics = SessionMetrics(engine: .onDevice, recognitionTime: 0.25, processingTime: 1.5)
+    let store = HistoryStore(storageURL: storageURL)
+    let id = store.add(
+      mode: .dictate, recording: nil, rawTranscript: "Ship it", processedText: nil,
+      targetLanguage: nil, status: .dismissed, metrics: metrics)
+
+    store.update(
+      id: id, rawTranscript: nil, processedText: nil, status: .failed,
+      failureStage: .speechRecognition, metrics: SessionMetrics(engine: .doubaoIme))
+
+    let entry = try XCTUnwrap(HistoryStore(storageURL: storageURL).entry(id: id))
+    XCTAssertEqual(entry.rawTranscript, "Ship it")
+    XCTAssertEqual(entry.metrics, metrics)
+  }
+
+  @MainActor
   func testConfirmedSubmissionPersistsAndBecomesPreferredCopyText() throws {
     let storageURL = FileManager.default.temporaryDirectory
       .appendingPathComponent(UUID().uuidString, isDirectory: true)

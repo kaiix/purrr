@@ -32,7 +32,7 @@ enum SpeechEngineError: LocalizedError {
   }
 }
 
-enum SpeechEngineKind: String, CaseIterable, Identifiable {
+enum SpeechEngineKind: String, Codable, CaseIterable, Identifiable {
   case doubaoIme
   case onDevice
 
@@ -42,6 +42,15 @@ enum SpeechEngineKind: String, CaseIterable, Identifiable {
     switch self {
     case .doubaoIme: "Doubao IME"
     case .onDevice: "On this Mac"
+    }
+  }
+
+  /// What did the recognition, for comparing results. Settings uses `title`, because the choice
+  /// there is where the audio goes.
+  var engineName: String {
+    switch self {
+    case .doubaoIme: "Doubao IME"
+    case .onDevice: "TinyASR"
     }
   }
 }

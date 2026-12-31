@@ -85,6 +85,7 @@ Neither feature may read password managers, password fields, secure input, or re
 - Audio and text stay on this Mac for 24 hours and are then deleted. This is not configurable, and a retry does not extend it.
 - Every session with captured audio is kept, including failed and canceled ones, so that speech is not lost.
 - The transcript, processed text, and final edit are kept apart, so that recognition, processing, and the user's corrections can be compared. A final edit that could not be read is shown as not captured, never guessed.
+- Show which engine made a transcript, and how long recognition and the language model each took, so that a slow or wrong result can be traced to its cause. Recognition is timed from the end of the audio, because that is the wait the user feels. A retry has no recognition time: it sends the recording at once, so its time would not compare with live speech.
 - Copying gives the text that ended up in the user's app. A failed translation's transcript is never offered as its result.
 - Retry repeats only what failed, in the original mode and target language. It never pastes into the app in front.
 

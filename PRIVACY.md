@@ -30,7 +30,7 @@ Third-party services may retain audio, transcripts, prompts, vocabulary, edit sn
 | On-device speech model, if downloaded | `~/Library/Application Support/Purrr/Models/` | Until removed in Settings or replaced by an update |
 | Doubao device registration cache | `~/Library/Application Support/Purrr/doubaoime_credentials.json` | Reused across sessions; not removed by history cleanup |
 
-History includes successful, failed, and dismissed sessions when data was captured. It can contain source text, final text, audio, and error messages. History and vocabulary are ordinary local files, without app-level encryption. Review metadata contains edit fingerprints, classifications, and approved spellings, not duplicate full snippets. The Keychain protects the LLM API key; it does not encrypt these directories.
+History includes successful, failed, and dismissed sessions when data was captured. It can contain source text, final text, audio, error messages, the speech engine used, and how long recognition and LLM processing took. History and vocabulary are ordinary local files, without app-level encryption. Review metadata contains edit fingerprints, classifications, and approved spellings, not duplicate full snippets. The Keychain protects the LLM API key; it does not encrypt these directories.
 
 Expired history is cleaned up on launch and every 30 minutes while the app is running. Purrr cannot delete files while it is closed. Retry does not reset the original session's retention deadline. Deletion is ordinary filesystem deletion, not secure erasure, and does not remove copies from backups, exported files, the clipboard, or providers.
 

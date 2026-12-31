@@ -80,6 +80,9 @@ final class AppModel: ObservableObject {
   private var currentSessionID: UInt64 = 0
   private var pendingRecording: AudioRecording?
   private var pendingTranscript: String?
+  private var metrics = SessionMetrics()
+  private var speechFinishedAt: TimeInterval?
+  private let uptime: () -> TimeInterval
   private var isStripHovered = false
   private var pendingRetryID: UUID?
   private var sessionStartedAt: Date?
@@ -111,8 +114,10 @@ final class AppModel: ObservableObject {
     tailDrainSleep: @escaping @Sendable (TimeInterval) async throws -> Void = {
       try await Task.sleep(for: .seconds($0))
     },
+    uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
     showMicrophoneNotice: (@MainActor (String) -> Void)? = nil
   ) {
+    self.uptime = uptime
     self.settings = settings
     self.history = history
     self.vocabulary = vocabularyStore ?? VocabularyStore()
@@ -444,7 +449,8 @@ final class AppModel: ObservableObject {
       processedText: nil,
       targetLanguage: activeTargetLanguage,
       status: .dismissed,
-      failureMessage: "Canceled"
+      failureMessage: "Canceled",
+      metrics: metrics
     )
     resetSession()
     panelController?.hide()
@@ -462,7 +468,8 @@ final class AppModel: ObservableObject {
         rawTranscript: pendingTranscript,
         processedText: nil,
         status: .dismissed,
-        failureMessage: "Canceled"
+        failureMessage: "Canceled",
+        metrics: metrics
       )
     } else if let mode = activeMode {
       history.add(
@@ -472,7 +479,8 @@ final class AppModel: ObservableObject {
         processedText: nil,
         targetLanguage: activeTargetLanguage,
         status: .dismissed,
-        failureMessage: "Canceled"
+        failureMessage: "Canceled",
+        metrics: metrics
       )
     }
     resetSession()
@@ -528,6 +536,8 @@ final class AppModel: ObservableObject {
       !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     {
       phase = .processing
+      metrics = entry.metrics ?? SessionMetrics()
+      metrics.processingTime = nil
       Task {
         await processTranscript(source)
       }
@@ -541,6 +551,7 @@ final class AppModel: ObservableObject {
 
     currentSessionID &+= 1
     phase = .recognizing
+    metrics = SessionMetrics(engine: settings.speechEngine)
     do {
       try speechEngine.start(sessionID: currentSessionID)
       let chunkSize = 6_400
@@ -656,6 +667,8 @@ final class AppModel: ObservableObject {
     activeTargetLanguage = mode == .translate ? settings.targetLanguage : nil
     pendingRetryID = nil
     pendingRecording = nil
+    metrics = SessionMetrics(engine: settings.speechEngine)
+    speechFinishedAt = nil
     elapsed = 0
     audioLevel.send(nil)
 
@@ -727,12 +740,12 @@ final class AppModel: ObservableObject {
     currentSessionID &+= 1
     speechEngine.cancel()
     // Keep only audio from a confirmed session, even if another starts before cleanup.
-    audioRecorder.cancelPreparation { [history, activeTargetLanguage] recording in
+    audioRecorder.cancelPreparation { [history, activeTargetLanguage, metrics] recording in
       history.add(
         mode: mode, recording: recording, rawTranscript: nil, processedText: nil,
         targetLanguage: activeTargetLanguage, status: failure == nil ? .dismissed : .failed,
         failureStage: failure == nil ? nil : .speechRecognition,
-        failureMessage: failure ?? "Canceled")
+        failureMessage: failure ?? "Canceled", metrics: metrics)
     }
     resetSession()
     if let failure {
@@ -877,6 +890,7 @@ final class AppModel: ObservableObject {
 
   private func finishStopRecording() {
     stopCapture()
+    speechFinishedAt = uptime()
     speechEngine.finish()
   }
 
@@ -886,6 +900,7 @@ final class AppModel: ObservableObject {
     case .connecting, .ready, .interim:
       break
     case .final(let text):
+      metrics.recognitionTime = speechFinishedAt.map { uptime() - $0 }
       let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
       guard !value.isEmpty else {
         finishEmptySession()
@@ -939,6 +954,10 @@ final class AppModel: ObservableObject {
     if mode == .translate || settings.llmEnabled {
       phase = .processing
       do {
+        let startedAt = uptime()
+        defer {
+          if sessionID == currentSessionID { metrics.processingTime = uptime() - startedAt }
+        }
         switch mode {
         case .dictate:
           output = try await textProcessor.dictate(
@@ -978,7 +997,8 @@ final class AppModel: ObservableObject {
         status: .succeeded,
         failureStage: usedFallback ? .languageModel : nil,
         failureMessage: fallbackMessage,
-        usedRawFallback: usedFallback
+        usedRawFallback: usedFallback,
+        metrics: metrics
       )
       if let fallbackMessage {
         showUnpolished(fallbackMessage)
@@ -1019,7 +1039,8 @@ final class AppModel: ObservableObject {
       status: .succeeded,
       failureStage: usedFallback ? .languageModel : nil,
       failureMessage: fallbackMessage,
-      usedRawFallback: usedFallback
+      usedRawFallback: usedFallback,
+      metrics: metrics
     )
     if case .pasted = deliveryResult {
       if let fallbackMessage {
@@ -1048,7 +1069,8 @@ final class AppModel: ObservableObject {
         targetLanguage: activeTargetLanguage,
         status: .dismissed,
         failureStage: .speechRecognition,
-        failureMessage: "No speech detected."
+        failureMessage: "No speech detected.",
+        metrics: metrics
       )
       resetSession()
       showTransientFailure("No speech detected.", title: "No speech")
@@ -1074,7 +1096,8 @@ final class AppModel: ObservableObject {
         targetLanguage: activeTargetLanguage,
         status: .failed,
         failureStage: stage,
-        failureMessage: message
+        failureMessage: message,
+        metrics: metrics
       )
     }
     phase = .failed(message)
@@ -1096,7 +1119,8 @@ final class AppModel: ObservableObject {
         processedText: nil,
         status: .failed,
         failureStage: stage,
-        failureMessage: message
+        failureMessage: message,
+        metrics: metrics
       )
     }
     phase = .failed(message)
@@ -1168,6 +1192,8 @@ final class AppModel: ObservableObject {
     activeTargetLanguage = nil
     pendingRecording = nil
     pendingTranscript = nil
+    metrics = SessionMetrics()
+    speechFinishedAt = nil
     pendingRetryID = nil
     failureAction = nil
     isStripHovered = false

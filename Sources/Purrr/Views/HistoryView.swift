@@ -206,6 +206,8 @@ private struct HistoryRow: View {
     let label: String
     var text: String?
     var placeholder = ""
+    var detail: String?
+    var detailHelp = ""
     var id: String { label }
   }
 
@@ -258,8 +260,10 @@ private struct HistoryRow: View {
         if isExpanded {
           VStack(alignment: .leading, spacing: 2) {
             ForEach(stages) { stage in
-              HistoryStageLine(label: stage.label, text: stage.text, placeholder: stage.placeholder)
-              {
+              HistoryStageLine(
+                label: stage.label, text: stage.text, placeholder: stage.placeholder,
+                detail: stage.detail, detailHelp: stage.detailHelp
+              ) {
                 onCopy(stage.text, "Copied \(stage.label.lowercased())")
               }
             }
@@ -359,6 +363,20 @@ private struct HistoryRow: View {
       processed.text = processedText
     }
 
+    processed.detail = entry.metrics?.processingTime.map(Self.duration)
+    processed.detailHelp = "Time the LLM took"
+
+    var recognized = Stage(label: "Transcript", text: transcript, placeholder: "Not available")
+    let recognition = [
+      entry.metrics?.engine?.engineName, entry.metrics?.recognitionTime.map(Self.duration),
+    ].compactMap { $0 }
+    if !recognition.isEmpty { recognized.detail = recognition.joined(separator: " · ") }
+    recognized.detailHelp =
+      entry.metrics?.engine == .onDevice ? "Recognized on this Mac" : "Recognized online"
+    if entry.metrics?.recognitionTime != nil {
+      recognized.detailHelp += ". Time from the end of the recording to the transcript"
+    }
+
     var final = Stage(label: "Final")
     if finalText == nil {
       final.placeholder =
@@ -374,10 +392,14 @@ private struct HistoryRow: View {
       final.text = finalText
     }
 
-    return [
-      final, processed,
-      Stage(label: "Transcript", text: transcript, placeholder: "Not available"),
-    ]
+    return [final, processed, recognized]
+  }
+
+  // Recognition usually takes well under a second, the LLM often more.
+  private static func duration(_ time: TimeInterval) -> String {
+    let milliseconds = Int((time * 1_000).rounded())
+    return milliseconds < 1_000
+      ? "\(milliseconds) ms" : "\(time.formatted(.number.precision(.fractionLength(1)))) s"
   }
 
   // Only a problem carries a tint; it is shown on a symbol beside the words.
@@ -418,6 +440,8 @@ private struct HistoryStageLine: View {
   let label: String
   let text: String?
   let placeholder: String
+  let detail: String?
+  let detailHelp: String
   let onCopy: () -> Void
   @State private var isHovered = false
 
@@ -444,6 +468,14 @@ private struct HistoryStageLine: View {
           .italic()
           .foregroundStyle(.secondary)
           .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      if let detail {
+        Text(detail)
+          .font(.caption)
+          .monospacedDigit()
+          .foregroundStyle(.secondary)
+          .fixedSize()
+          .help(detailHelp)
       }
     }
     .font(.callout)

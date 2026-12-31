@@ -11,6 +11,7 @@ final class RecordingStartupTests: XCTestCase {
   private let speech = TestSpeechEngine()
   private let pasteboard = NSPasteboard.withUniqueName()
   private var notices: [String] = []
+  private var uptime: TimeInterval = 100
 
   override func tearDown() {
     pasteboard.releaseGlobally()
@@ -40,6 +41,7 @@ final class RecordingStartupTests: XCTestCase {
       delivery: TextDeliveryService(frontmostApplication: { nil }, pasteboard: pasteboard),
       audioRecorder: input,
       speechEngine: speech, textProcessor: textProcessor, tailDrainSleep: tailDrainSleep,
+      uptime: { [weak self] in self?.uptime ?? 0 },
       showMicrophoneNotice: { [weak self] in self?.notices.append($0) })
   }
 
@@ -242,8 +244,52 @@ final class RecordingStartupTests: XCTestCase {
     XCTAssertEqual(model.phase, .starting)
   }
 
+  func testHistoryKeepsTheEngineAndTheWaitAfterTheAudioEnded() async throws {
+    let gate = DrainGate()
+    let model = try makeModel(tailDrainSleep: { try await gate.sleep($0) })
+    model.settings.speechEngine = .onDevice
+    model.toggle(.dictate)
+    let request = try XCTUnwrap(input.requests.first)
+    request.succeed(tailDrain: 0.15)
+    // Choosing another engine now is for the next session.
+    model.settings.speechEngine = .doubaoIme
+    let finished = expectation(description: "speech finished")
+    speech.onFinish = { finished.fulfill() }
+    model.toggle(.dictate)
+    let startedDrain = await gate.waitUntilSleeping()
+    XCTAssertTrue(startedDrain)
+    uptime += 5  // Waiting for the microphone is not recognition time.
+    await gate.resume()
+    await fulfillment(of: [finished], timeout: 2)
+    uptime += 0.25
+    speech.onEvent?(request.id, .final("Ship it"))
+    try await waitForSuccess(model)
+
+    let entry = try XCTUnwrap(model.history.entries.first)
+    XCTAssertEqual(entry.metrics, SessionMetrics(engine: .onDevice, recognitionTime: 0.25))
+  }
+
+  func testRetryRecordsItsEngineWithoutARecognitionTime() async throws {
+    let model = try makeModel()
+    model.settings.speechEngine = .doubaoIme
+    let id = model.history.add(
+      mode: .dictate, recording: AudioRecording(pcmData: input.pcm, duration: 0.1),
+      rawTranscript: nil, processedText: nil, targetLanguage: nil, status: .failed,
+      failureStage: .speechRecognition,
+      metrics: SessionMetrics(engine: .onDevice, recognitionTime: 0.5))
+
+    model.retry(try XCTUnwrap(model.history.entry(id: id)))
+    // The first session of this model.
+    speech.onEvent?(1, .final("Ship it"))
+    try await waitForSuccess(model)
+
+    XCTAssertEqual(model.history.entry(id: id)?.rawTranscript, "Ship it")
+    XCTAssertEqual(model.history.entry(id: id)?.metrics, SessionMetrics(engine: .doubaoIme))
+  }
+
   func testFailedPolishingIsReportedWithItsReason() async throws {
-    let model = try makeModel(textProcessor: FailingTextProcessor())
+    let model = try makeModel(
+      textProcessor: FailingTextProcessor { [weak self] in self?.uptime += 1.5 })
     model.settings.baseURL = "https://models.invalid/v1"
     model.settings.apiKey = "synthetic-key"
     model.settings.model = "sample"
@@ -251,7 +297,8 @@ final class RecordingStartupTests: XCTestCase {
     // A retry keeps its result in History, so the outcome does not depend on the focused app.
     let id = model.history.add(
       mode: .dictate, recording: nil, rawTranscript: "ship it", processedText: "ship it",
-      targetLanguage: nil, status: .succeeded, failureStage: .languageModel, usedRawFallback: true)
+      targetLanguage: nil, status: .succeeded, failureStage: .languageModel, usedRawFallback: true,
+      metrics: SessionMetrics(engine: .onDevice, recognitionTime: 0.25, processingTime: 9))
     model.retry(try XCTUnwrap(model.history.entry(id: id)))
     try await waitForSuccess(model)
 
@@ -259,6 +306,10 @@ final class RecordingStartupTests: XCTestCase {
     XCTAssertTrue(model.successHasProblem)
     XCTAssertTrue(model.statusMessage.contains("Rate limit reached."))
     XCTAssertEqual(model.history.entry(id: id)?.failureMessage, "Rate limit reached.")
+    // Only the LLM ran again, so what is known about the recognition stays.
+    XCTAssertEqual(
+      model.history.entry(id: id)?.metrics,
+      SessionMetrics(engine: .onDevice, recognitionTime: 0.25, processingTime: 1.5))
   }
 
   func testIsolatedSettingsNeverReadKeychainAndPersistAPIKeyOnlyThroughInjectedWriter() throws {
@@ -588,9 +639,11 @@ private final class PendingInput: RecordingInput {
 }
 
 private struct FailingTextProcessor: TextProcessor {
+  let onDictate: @MainActor @Sendable () -> Void
   private var failure: TextProcessorError { .requestFailed("Rate limit reached.") }
 
   func dictate(_ transcript: String, configuration: LLMConfiguration) async throws -> String {
+    await onDictate()
     throw failure
   }
 

@@ -46,7 +46,8 @@ final class HistoryStore: ObservableObject {
     status: HistoryStatus,
     failureStage: FailureStage? = nil,
     failureMessage: String? = nil,
-    usedRawFallback: Bool = false
+    usedRawFallback: Bool = false,
+    metrics: SessionMetrics? = nil
   ) -> UUID {
     let audioFileName: String?
     if let recording, !recording.pcmData.isEmpty {
@@ -70,7 +71,8 @@ final class HistoryStore: ObservableObject {
       status: status,
       failureStage: failureStage,
       failureMessage: failureMessage,
-      usedRawFallback: usedRawFallback
+      usedRawFallback: usedRawFallback,
+      metrics: metrics
     )
     entries.insert(entry, at: 0)
     save()
@@ -84,10 +86,13 @@ final class HistoryStore: ObservableObject {
     status: HistoryStatus,
     failureStage: FailureStage? = nil,
     failureMessage: String? = nil,
-    usedRawFallback: Bool = false
+    usedRawFallback: Bool = false,
+    metrics: SessionMetrics? = nil
   ) {
     guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
     var entry = entries[index]
+    // A failed retry keeps the earlier transcript, and so what is known about it.
+    if rawTranscript != nil || entry.rawTranscript == nil { entry.metrics = metrics }
     entry.rawTranscript = rawTranscript ?? entry.rawTranscript
     entry.processedText = processedText
     entry.resetSubmissionObservation()

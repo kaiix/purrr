@@ -176,6 +176,16 @@ enum SubmissionObservationOutcome: Equatable {
   case unknown
 }
 
+/// How a transcript was made, and how long the user waited for it.
+struct SessionMetrics: Codable, Equatable {
+  var engine: SpeechEngineKind?
+  /// From the end of the audio to the transcript. A retry has none, because it sends the whole
+  /// recording at once and so cannot be compared with live speech.
+  var recognitionTime: TimeInterval?
+  /// The language model request, including one that failed.
+  var processingTime: TimeInterval?
+}
+
 struct HistoryEntry: Identifiable, Codable, Equatable {
   let id: UUID
   let completedAt: Date
@@ -192,6 +202,7 @@ struct HistoryEntry: Identifiable, Codable, Equatable {
   var failureStage: FailureStage?
   var failureMessage: String?
   var usedRawFallback: Bool
+  var metrics: SessionMetrics?
 
   init(
     id: UUID,
@@ -208,7 +219,8 @@ struct HistoryEntry: Identifiable, Codable, Equatable {
     status: HistoryStatus,
     failureStage: FailureStage?,
     failureMessage: String?,
-    usedRawFallback: Bool
+    usedRawFallback: Bool,
+    metrics: SessionMetrics? = nil
   ) {
     self.id = id
     self.completedAt = completedAt
@@ -225,6 +237,7 @@ struct HistoryEntry: Identifiable, Codable, Equatable {
     self.failureStage = failureStage
     self.failureMessage = failureMessage
     self.usedRawFallback = usedRawFallback
+    self.metrics = metrics
   }
 
   var expiresAt: Date {
@@ -264,6 +277,7 @@ struct HistoryEntry: Identifiable, Codable, Equatable {
     case failureStage
     case failureMessage
     case usedRawFallback
+    case metrics
     case sourceText
     case deliveredText
   }
@@ -298,6 +312,7 @@ struct HistoryEntry: Identifiable, Codable, Equatable {
     failureStage = try values.decodeIfPresent(FailureStage.self, forKey: .failureStage)
     failureMessage = try values.decodeIfPresent(String.self, forKey: .failureMessage)
     usedRawFallback = try values.decodeIfPresent(Bool.self, forKey: .usedRawFallback) ?? false
+    metrics = try values.decodeIfPresent(SessionMetrics.self, forKey: .metrics)
   }
 
   func encode(to encoder: Encoder) throws {
@@ -317,6 +332,7 @@ struct HistoryEntry: Identifiable, Codable, Equatable {
     try values.encodeIfPresent(failureStage, forKey: .failureStage)
     try values.encodeIfPresent(failureMessage, forKey: .failureMessage)
     try values.encode(usedRawFallback, forKey: .usedRawFallback)
+    try values.encodeIfPresent(metrics, forKey: .metrics)
   }
 }
 
